@@ -18,6 +18,7 @@ use App\Enums\DocType;
 use App\Enums\JournalSourceType;
 use App\Support\Clock;
 use App\Support\Row;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -31,6 +32,21 @@ use Illuminate\Support\Facades\DB;
  */
 final class SupplierPaymentService
 {
+    public static function filterEffectivePayments(Builder $payments, ?string $asAt): void
+    {
+        if ($asAt === null) {
+            $payments->where('supplier_payments.status', 'POSTED');
+        } else {
+            // D32: as it stood that day. A payment voided later still counts; the
+            // void's date is its reversal entry's (voided_at for one with no entry).
+            $payments->where('supplier_payments.business_date', '<=', $asAt)->whereRaw(
+                "(`supplier_payments`.`status` = 'POSTED' OR COALESCE((SELECT `v`.`entry_date` FROM `journal_entries` `v`
+                    WHERE `v`.`reverses_entry_id` = `supplier_payments`.`journal_entry_id` ORDER BY `v`.`id` LIMIT 1), DATE(`supplier_payments`.`voided_at`)) > ?)",
+                [$asAt],
+            );
+        }
+    }
+
     /** @return array{paymentId: int, paymentNo: string, journalEntryId: int, newBalance: int} */
     public static function recordSupplierPayment(array $input, Actor $actor): array
     {
@@ -61,6 +77,12 @@ final class SupplierPaymentService
             $currentBalance = SupplierService::getSupplierBalance($input['supplierId']);
             $settings = DB::table('business_settings')->where('id', 1)->first();
             $currency = $settings->currency_code ?? 'GHS';
+            $opening = $supplier->opening_entry_id === null ? null : SupplierService::openingDebts($input['supplierId'])->first();
+            $openingAfterPayment = $opening && $opening->business_date > $input['businessDate'];
+            $available = $openingAfterPayment ? Money::subtract($currentBalance, (int) $opening->outstanding) : $currentBalance;
+            if ($openingAfterPayment && $input['amount'] > $available && ! ($settings->allow_overpayment ?? false)) {
+                throw new ValidationError('This payment predates the opening debt. Check the payment date.');
+            }
             if ($input['amount'] > $currentBalance && ! ($settings->allow_overpayment ?? false)) {
                 throw new ValidationError(
                     "You owe {$supplier->name} ".Money::format($currentBalance, $currency).'. You cannot pay more than that. '
@@ -71,6 +93,9 @@ final class SupplierPaymentService
 
             JournalService::readLockDate();
             $paymentNo = SequenceService::next(DocType::PaymentOut);
+            [$allocations, $openingPaid] = isset($input['allocations'])
+                ? [$input['allocations'], 0]
+                : self::autoAllocate($input['supplierId'], $input['amount'], $openingAfterPayment ? null : $opening);
             $paymentId = (int) DB::table('supplier_payments')->insertGetId([
                 'payment_no' => $paymentNo,
                 'supplier_id' => $input['supplierId'],
@@ -78,6 +103,7 @@ final class SupplierPaymentService
                 'occurred_at' => $at,
                 'payment_account_id' => $input['paymentAccountId'],
                 'amount_minor' => $input['amount'],
+                'opening_paid_minor' => $openingPaid,
                 'reference' => $input['reference'] ?? null,
                 'note' => $input['note'] ?? null,
                 'status' => 'POSTED',
@@ -87,7 +113,6 @@ final class SupplierPaymentService
                 'updated_at' => $at,
             ]);
 
-            $allocations = $input['allocations'] ?? self::autoAllocate($input['supplierId'], $input['amount']);
             // D3: as the customer side, or 10.00 paid could settle 50.00 of a purchase;
             // a negative line would let a larger one under that cap.
             foreach ($allocations as $allocation) {
@@ -148,12 +173,19 @@ final class SupplierPaymentService
         });
     }
 
-    /** Oldest unpaid purchase first. @return list<array{purchaseId: int, amount: int}> */
-    private static function autoAllocate(int $supplierId, int $amount): array
+    /** Oldest debt first. @return array{list<array{purchaseId: int, amount: int}>, int} Purchase allocations and opening debt paid. */
+    private static function autoAllocate(int $supplierId, int $amount, ?object $opening): array
     {
         $allocations = [];
         $remaining = $amount;
+        $openingPaid = 0;
+        $openingDue = (int) ($opening->outstanding ?? 0);
         foreach (PurchaseService::getOpenPurchases($supplierId) as $purchase) {
+            if ($openingDue > 0 && $opening->business_date <= $purchase['businessDate']) {
+                $openingPaid = min($remaining, $openingDue);
+                $remaining -= $openingPaid;
+                $openingDue = 0;
+            }
             if ($remaining <= 0) {
                 break;
             }
@@ -162,7 +194,9 @@ final class SupplierPaymentService
             $remaining = Money::subtract($remaining, $applied);
         }
 
-        return $allocations;
+        $openingPaid += min($remaining, $openingDue);
+
+        return [$allocations, $openingPaid];
     }
 
     /**

@@ -14,6 +14,29 @@
         <x-stat icon="expenses" label="Total paid later" :value="\App\View\Format::money($totalPaid, bare: true)" />
     </div>
 
+    @if ($opening)
+        <x-card class="mb-6">
+            <h2 class="text-sm font-semibold text-content">Opening debt</h2>
+            <p>{{ \App\View\Format::money((int) $opening->amount, currencyCode: $currency) }} on @date($opening->business_date).
+                Still owed: {{ \App\View\Format::money((int) $opening->outstanding, currencyCode: $currency) }}.</p>
+        </x-card>
+    @elseif ($supplier['isActive'] && Gate::allows('suppliers.edit'))
+        <details class="mb-6 rounded-xl border border-line bg-surface-raised p-4" @if ($errors->has('opening')) open @endif>
+            <summary class="cursor-pointer font-semibold">Record opening debt</summary>
+            <form wire:submit="recordOpeningDebt" class="mt-3 space-y-3">
+                <p class="text-sm text-content-muted">Enter the amount already owed when you started your books. Exclude purchases already recorded here.</p>
+                @error('opening')<x-alert tone="danger">{{ $message }}</x-alert>@enderror
+                <x-field label="Opening date" for="openingDate" required>
+                    <x-date-input id="openingDate" wire:model="openingDate" :value="$openingDate" required />
+                </x-field>
+                <x-field label="Opening debt ({{ $currency }})" for="openingAmount" required>
+                    <x-input amount id="openingAmount" wire:model="openingAmount" placeholder="0.00" required />
+                </x-field>
+                <x-button type="submit" wire:loading.attr="disabled">Save opening debt</x-button>
+            </form>
+        </details>
+    @endif
+
     @if ($supplier['balance'] > 0 && Gate::allows('suppliers.create'))
         <form wire:submit="pay" class="mb-6 rounded-xl border border-line bg-surface-raised p-4" novalidate>
             <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
@@ -48,7 +71,7 @@
                 </x-field>
             </div>
 
-            <p class="mt-3 text-xs text-content-subtle">Applied to the oldest unpaid delivery first.</p>
+            <p class="mt-3 text-xs text-content-subtle">Applied to the oldest unpaid debt first.</p>
 
             <div class="mt-4">
                 <x-button type="submit" wire:loading.attr="disabled">

@@ -6,15 +6,19 @@ namespace App\Services;
 
 use App\Database\Tx;
 use App\Domain\Accounting\ChartOfAccounts;
+use App\Domain\Accounting\Journal;
+use App\Domain\BusinessDate;
 use App\Domain\Errors\ConflictError;
 use App\Domain\Errors\NotFoundError;
 use App\Domain\Errors\ValidationError;
 use App\Domain\JsCompat;
 use App\Domain\Money;
 use App\Enums\AuditAction;
+use App\Enums\JournalSourceType;
 use App\Support\Clock;
 use App\Support\Filters\Filters;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -95,6 +99,47 @@ final class SupplierService
     public static function lockSupplier(int $supplierId): ?object
     {
         return DB::table('suppliers')->where('id', $supplierId)->lockForUpdate()->first();
+    }
+
+    public static function recordOpeningDebt(int $supplierId, int $amount, string $date, Actor $actor): void
+    {
+        BusinessDate::assertNotFuture($date, Clock::today(), 'opening debt');
+        if ($amount <= 0) {
+            throw new ValidationError('Enter an opening debt greater than zero.');
+        }
+        Tx::run(function () use ($supplierId, $amount, $date, $actor): void {
+            $supplier = self::lockSupplier($supplierId) ?? throw new NotFoundError('Supplier', $supplierId);
+            if (! $supplier->is_active || $supplier->opening_entry_id !== null) {
+                throw new ConflictError('Opening debt can only be entered once for an active supplier.');
+            }
+            $posted = JournalService::post($date, JournalSourceType::OpeningBalance, [
+                Journal::debit(JournalService::accountIdByCode(ChartOfAccounts::OPENING_BALANCE_EQUITY), $amount),
+                Journal::credit(JournalService::accountIdByCode(ChartOfAccounts::ACCOUNTS_PAYABLE), $amount, ['supplierId' => $supplierId]),
+            ], sourceId: $supplierId, memo: "Opening debt for {$supplier->name}", isOpening: true, actor: $actor);
+            DB::table('suppliers')->where('id', $supplierId)->update(['opening_entry_id' => $posted['entryId']]);
+            AuditService::write(AuditAction::Create, 'supplier_opening_debt', "Recorded opening debt for {$supplier->name}", $supplierId, $actor, [
+                'amountMinor' => $amount, 'businessDate' => $date, 'entryNo' => $posted['entryNo'],
+            ]);
+        });
+    }
+
+    /** Opening documents with the portion still unpaid, optionally as of a trading date. */
+    public static function openingDebts(?int $supplierId = null, ?string $asAt = null): Collection
+    {
+        $payments = DB::table('supplier_payments')->where('supplier_payments.opening_paid_minor', '>', 0)
+            ->when($supplierId !== null, fn ($q) => $q->where('supplier_payments.supplier_id', $supplierId));
+        SupplierPaymentService::filterEffectivePayments($payments, $asAt);
+        $payments->groupBy('supplier_payments.supplier_id')
+            ->selectRaw('supplier_payments.supplier_id, SUM(supplier_payments.opening_paid_minor) AS paid');
+
+        return DB::table('suppliers')->join('journal_entries', 'journal_entries.id', '=', 'suppliers.opening_entry_id')
+            ->join('journal_lines', 'journal_lines.entry_id', '=', 'journal_entries.id')
+            ->whereColumn('journal_lines.supplier_id', 'suppliers.id')
+            ->leftJoinSub($payments, 'payments', 'payments.supplier_id', '=', 'suppliers.id')
+            ->when($supplierId !== null, fn ($q) => $q->where('suppliers.id', $supplierId))
+            ->when($asAt !== null, fn ($q) => $q->where('journal_entries.entry_date', '<=', $asAt))
+            ->get(['suppliers.id AS supplier_id', 'suppliers.name', 'suppliers.phone', 'journal_entries.entry_date AS business_date',
+                'journal_lines.credit_minor AS amount', DB::raw('journal_lines.credit_minor - COALESCE(payments.paid, 0) AS outstanding')]);
     }
 
     public static function createSupplier(array $input, Actor $actor): int

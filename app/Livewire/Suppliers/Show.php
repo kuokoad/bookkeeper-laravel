@@ -33,6 +33,10 @@ final class Show extends Component
 
     public string $businessDate = '';
 
+    public string $openingDate = '';
+
+    public string $openingAmount = '';
+
     public string $paymentAccountId = '';
 
     public string $amount = '';
@@ -51,9 +55,25 @@ final class Show extends Component
         }
         $this->supplierId = (int) $id;
         $this->businessDate = Clock::today();
+        $this->openingDate = $this->businessDate;
         $accounts = PaymentAccountService::listPaymentAccounts();
         $default = collect($accounts)->firstWhere('isDefault', true) ?? ($accounts[0] ?? null);
         $this->paymentAccountId = $default === null ? '' : (string) $default['id'];
+    }
+
+    public function recordOpeningDebt(): void
+    {
+        $this->authorize('suppliers.edit');
+        $this->resetErrorBag();
+        try {
+            SupplierService::recordOpeningDebt($this->supplierId, Money::parse($this->openingAmount), $this->openingDate, Principal::load((int) auth()->id())->actor());
+        } catch (DomainError $e) {
+            $this->addError('opening', $e->userMessage);
+
+            return;
+        }
+        session()->flash('status', 'Opening debt recorded.');
+        $this->redirect("/suppliers/{$this->supplierId}");
     }
 
     public function pay(): void
@@ -136,6 +156,7 @@ final class Show extends Component
         return view('livewire.suppliers.show', [
             'supplier' => $supplier,
             'currency' => SettingsService::get()->currency_code ?? 'GHS',
+            'opening' => SupplierService::openingDebts($this->supplierId)->first(),
             'purchases' => $purchases,
             'payments' => $payments,
             ...SupplierService::getActivityTotals($this->supplierId),

@@ -2,11 +2,16 @@
 
 declare(strict_types=1);
 
+use App\Domain\Accounting\ChartOfAccounts;
+use App\Domain\Errors\ValidationError;
 use App\Livewire\Suppliers\Form;
 use App\Livewire\Suppliers\Index;
 use App\Livewire\Suppliers\Show;
 use App\Models\User;
 use App\Services\Actor;
+use App\Services\PeriodLockService;
+use App\Services\PurchaseService;
+use App\Services\Reporting\LedgerService;
 use App\Services\SupplierPaymentService;
 use App\Services\SupplierService;
 use App\Support\Clock;
@@ -110,4 +115,47 @@ it('checks payment ownership with one query, so a payment of any age can be void
         ->set("voidReasons.{$payment['paymentId']}", 'Paid the wrong supplier')->call('voidPayment', $payment['paymentId'])
         ->assertHasErrors(["void.{$payment['paymentId']}" => 'That payment could not be found.']);
     expect(SupplierService::getSupplierBalance($this->supplierId))->toBe(7_000);
+});
+
+it('carries opening debt through payment, historical ageing and payment void', function () {
+    $page = Livewire::actingAs(User::query()->findOrFail($this->ownerId))->test(Show::class, ['id' => (string) $this->other]);
+    $equityBefore = Shop::balance(ChartOfAccounts::OPENING_BALANCE_EQUITY);
+    $page->set('openingDate', '2025-01-01')->set('openingAmount', '1000.00')->call('recordOpeningDebt')->assertHasNoErrors();
+    expect(SupplierService::getSupplierBalance($this->other))->toBe(100_000);
+    expect(Shop::balance(ChartOfAccounts::OPENING_BALANCE_EQUITY))->toBe($equityBefore - 100_000)
+        ->and(Shop::trialBalanced())->toBeTrue();
+    signedIn($this->ownerId)->get('/accounting/payables')->assertOk()->assertSee('Includes opening debt of');
+    $age = fn (string $date) => collect(LedgerService::getPayablesAgeing($date))->firstWhere('partyId', $this->other)['total'] ?? 0;
+    expect(fn () => SupplierPaymentService::recordSupplierPayment(['supplierId' => $this->other, 'businessDate' => '2024-12-31', 'paymentAccountId' => $this->cash, 'amount' => 30_000], $this->actor))->toThrow(ValidationError::class);
+    $payment = SupplierPaymentService::recordSupplierPayment(['supplierId' => $this->other, 'businessDate' => '2025-01-02', 'paymentAccountId' => $this->cash, 'amount' => 30_000], $this->actor);
+    expect(SupplierService::getSupplierBalance($this->other))->toBe(70_000)
+        ->and($age('2024-12-31'))->toBe(0)->and($age('2025-01-01'))->toBe(100_000)->and($age('2025-01-02'))->toBe(70_000)
+        ->and(SupplierService::getActivityTotals($this->other)['totalBought'])->toBe(0);
+    SupplierPaymentService::voidSupplierPayment($payment['paymentId'], 'Wrong account', $this->actor);
+    expect($age('2025-01-02'))->toBe(70_000)->and($age(Clock::today()))->toBe(100_000);
+    $page->call('recordOpeningDebt')->assertHasErrors('opening');
+    expect(SupplierService::getSupplierBalance($this->other))->toBe(100_000);
+});
+
+it('applies one supplier payment to opening debt and purchases in date order', function () {
+    $product = Shop::product($this->actor, 'Beans', 1_000, 1_200);
+    $older = Shop::purchase($this->actor, $this->other, [[$product, 1_000, 1_000]], [], ['businessDate' => '2025-01-01']);
+    SupplierService::recordOpeningDebt($this->other, 5_000, '2025-01-02', $this->actor);
+    $later = Shop::purchase($this->actor, $this->other, [[$product, 1_000, 1_000]], [], ['businessDate' => '2025-01-03']);
+    SupplierPaymentService::recordSupplierPayment(['supplierId' => $this->other, 'businessDate' => '2025-01-04', 'paymentAccountId' => $this->cash, 'amount' => 6_500], $this->actor);
+    expect(PurchaseService::getPurchaseOutstanding($older['purchaseId']))->toBe(0)
+        ->and(PurchaseService::getPurchaseOutstanding($later['purchaseId']))->toBe(500)
+        ->and((int) SupplierService::openingDebts($this->other)->first()->outstanding)->toBe(0)
+        ->and(SupplierService::getSupplierBalance($this->other))->toBe(500);
+});
+
+it('refuses unauthorized, future and nonpositive supplier opening debt', function () {
+    $viewer = User::query()->findOrFail(staff(['suppliers' => viewOnly()]));
+    Livewire::actingAs($viewer)->test(Show::class, ['id' => (string) $this->other])->assertDontSee('Record opening debt')->call('recordOpeningDebt')->assertForbidden();
+    $page = Livewire::actingAs(User::query()->findOrFail($this->ownerId))->test(Show::class, ['id' => (string) $this->other]);
+    $page->set('openingDate', '2099-01-01')->set('openingAmount', '10')->call('recordOpeningDebt')->assertHasErrors('opening');
+    $page->set('openingDate', Clock::today())->set('openingAmount', '-1')->call('recordOpeningDebt')->assertHasErrors('opening');
+    PeriodLockService::setLock('2025-01-31', $this->actor);
+    $page->set('openingDate', '2025-01-01')->set('openingAmount', '10')->call('recordOpeningDebt')->assertHasErrors('opening');
+    expect(SupplierService::openingDebts($this->other))->toBeEmpty()->and(SupplierService::getSupplierBalance($this->other))->toBe(0);
 });

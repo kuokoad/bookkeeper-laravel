@@ -45,6 +45,9 @@
                 <tr class="border-b border-line last:border-0">
                     <x-td>
                         <a href="{{ $side['hrefBase'] }}/{{ $row['partyId'] }}" class="font-medium text-accent hover:underline">{{ $row['partyName'] }}</a>
+                        @if (isset($row['openingDebt']))
+                            <span class="block text-xs text-content-subtle">Includes opening debt of {{ \App\View\Format::money($row['openingDebt']) }}</span>
+                        @endif
                         @if ($row['phone'])<span class="mt-0.5 block text-xs text-content-subtle">{{ $row['phone'] }}</span>@endif
                     </x-td>
                     <x-td><span class="whitespace-nowrap text-content-muted">{{ $row['oldestDate'] ? \App\View\Format::date($row['oldestDate']) : '—' }}</span></x-td>

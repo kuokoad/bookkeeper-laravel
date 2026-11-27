@@ -12,6 +12,7 @@ use App\Domain\Money;
 use App\Enums\AccountType;
 use App\Services\PurchaseService;
 use App\Services\SaleService;
+use App\Services\SupplierService;
 use App\Support\Row;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -330,7 +331,7 @@ final class LedgerService
             ->where('purchases.business_date', '<=', $asAt)->orderBy('purchases.business_date')->orderBy('purchases.id')
             ->get(['purchases.id', 'purchases.business_date', 'purchases.due_date', 'purchases.supplier_id', 'suppliers.name', 'suppliers.phone']);
 
-        return self::age($rows, PurchaseService::getOutstandingByPurchase(['asAt' => $asAt]), 'supplier_id', $asAt);
+        return self::age($rows->concat(SupplierService::openingDebts(asAt: $asAt)), PurchaseService::getOutstandingByPurchase(['asAt' => $asAt]), 'supplier_id', $asAt);
     }
 
     /**
@@ -389,7 +390,7 @@ final class LedgerService
     {
         $byParty = [];
         foreach ($rows as $row) {
-            $owed = $outstanding[(int) $row->id] ?? 0;
+            $owed = (int) ($row->outstanding ?? $outstanding[(int) $row->id] ?? 0);
             if ($owed === 0) {
                 continue;
             }
@@ -398,6 +399,9 @@ final class LedgerService
                 'partyId' => $id, 'partyName' => (string) $row->name, 'phone' => $row->phone,
                 'total' => 0, 'current' => 0, 'days1to30' => 0, 'days31to60' => 0, 'days61to90' => 0, 'over90' => 0, 'oldestDate' => null,
             ];
+            if (isset($row->outstanding)) {
+                $party['openingDebt'] = $owed;
+            }
             $agedFrom = (string) ($row->due_date ?? $row->business_date);
             $bucket = self::bucketFor(BusinessDate::daysBetween($agedFrom, $asAt));
             $party[$bucket] = Money::add($party[$bucket], $owed);

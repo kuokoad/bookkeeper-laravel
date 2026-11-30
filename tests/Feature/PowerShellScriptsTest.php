@@ -187,12 +187,71 @@ it('install.ps1 writes APP_URL on every run from the address the desktop shortcu
     $script = (string) file_get_contents(dirname(__DIR__, 2).'/scripts/install.ps1');
     $block = (string) strstr((string) strstr($script, 'if (-not (Test-Path $envFile))'), "\n}\n", true);
 
-    expect($script)->toContain('$appUrl = if ($Port -eq 80) { "http://$HostName" } else { "http://${HostName}:$Port" }')
+    expect($script)->toContain('} elseif ($Port -eq 80) { "http://$HostName" } else { "http://${HostName}:$Port" }')
+        ->toContain('if ($HttpsPort -eq 443) { "https://$HostName" } else { "https://${HostName}:$HttpsPort" }')
         ->toContain('Set-EnvValue $envFile "APP_URL" $appUrl')
         ->toContain('"URL=$appUrl/"')
         ->not->toContain('$url')
         ->and($block)->toContain('APP_ENV')->not->toContain('APP_URL')
         ->and(strpos($script, 'Set-EnvValue $envFile "APP_URL"'))->toBeLessThan(strpos($script, '# --- 4.'));
+});
+
+it('install.ps1 keeps -Https across re-runs and sets the secure cookie to match, before the config is cached', function () {
+    $script = (string) file_get_contents(dirname(__DIR__, 2).'/scripts/install.ps1');
+    $decided = strpos($script, '$useHttps = if ($PSBoundParameters.ContainsKey("Https")) { [bool]$Https } else { (Get-Content $envFile -Raw) -match "(?m)^APP_URL=https://" }');
+    $cookie = strpos($script, 'Set-EnvValue $envFile "SESSION_SECURE_COOKIE" $(if ($useHttps) { "true" } else { "false" })');
+
+    expect($script)->toContain('[switch]$Https,')
+        ->and($decided)->toBeInt()
+        ->and($cookie)->toBeGreaterThan($decided)
+        ->and($cookie)->toBeLessThan(strpos($script, '"config:cache"'));
+});
+
+it('install.ps1 makes the shop CA once in a locked folder, and a fresh server certificate every run before Apache is checked', function () {
+    $script = (string) file_get_contents(dirname(__DIR__, 2).'/scripts/install.ps1');
+    $ca = (string) strstr((string) strstr($script, 'function New-ShopCa('), "\n}\n", true);
+    $server = (string) strstr((string) strstr($script, 'function New-ServerCertificate('), "\n}\n", true);
+    // A statement of its own, not a comment that mentions it.
+    $locked = strpos($script, "\n    Lock-Folder \$TlsDir\n");
+
+    expect($ca)->toContain('nameConstraints = critical, @permitted')
+        ->toContain('"192.168.0.0/255.255.0.0"')->toContain('"10.0.0.0/255.0.0.0"')->toContain('"172.16.0.0/255.240.0.0"')
+        ->toContain('"-days", "3650"')
+        // 825 days is the longest an iPhone accepts; the new pair replaces the live one only once both exist.
+        ->and($server)->toContain('"-days", "825"')->toContain('extendedKeyUsage = serverAuth')
+        ->toContain('Move-Item -Force $key (Join-Path $Dir "server.key")')
+        // The CA key is made after its folder is locked, and only when there is no CA yet (kept, so
+        // devices trust it once), and the certificate is issued before httpd -t reads the config.
+        ->and($locked)->toBeInt()
+        ->and($locked)->toBeLessThan(strpos($script, 'New-ShopCa $openssl $TlsDir $names'))
+        ->and($script)->toContain("if (-not (Test-Path \$caCrt)) {\n        New-ShopCa")
+        ->and(strpos($script, 'New-ServerCertificate $openssl $TlsDir'))->toBeLessThan(strpos($script, '$httpd @("-t")'))
+        ->and($script)->toContain('Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\Root')
+        // OpenSSL's progress on stderr would end the install under "Stop" in Windows PowerShell 5.1.
+        ->and($script)->not->toMatch('/Invoke-Checked [^\n]*\$open[sS]sl/');
+});
+
+it('install.ps1 under -Https serves only the CA certificate on port 80 and redirects the rest without HSTS', function () {
+    $script = (string) file_get_contents(dirname(__DIR__, 2).'/scripts/install.ps1');
+    $https = (string) strstr((string) strstr($script, 'if ($useHttps) {'."\n".'    $toHttps'), "\nelse {", true);
+
+    expect($https)->toContain('Alias /nunabooks-ca.cer')
+        ->toContain('ForceType application/x-x509-ca-cert')
+        ->toContain('RewriteRule ^/nunabooks-ca\.cer$ - [L]')
+        ->toContain('[R=302,L]')
+        ->toContain('SSLCertificateKeyFile')
+        ->toContain('"Listen $HttpsPort"')
+        ->not->toContain('R=301')
+        ->and($script)->not->toContain('Strict-Transport-Security')
+        ->and($script)->toContain('-DisplayName "NunaBooks HTTPS" -Direction Inbound -Protocol TCP -LocalPort $HttpsPort -Profile Private')
+        // Laragon's catch-all site would answer the PC's name or address, and its httpd-ssl.conf
+        // has a "Listen 443" of its own.
+        ->and($script)->toContain(<<<'PS'
+            $conf = $conf -replace '(?m)^(IncludeOptional\s+"?[^"\r\n]*sites-enabled)', '#$1'
+            PS)
+        ->and($script)->toContain(<<<'PS'
+            if ($useHttps) { $conf = $conf -replace '(?m)^(Include\s+"?[^"\r\n]*httpd-ssl\.conf)', '#$1' }
+            PS);
 });
 
 it('install.ps1 runs its has-an-owner probe under Continue, so stderr from it backs up instead of ending the install', function () {

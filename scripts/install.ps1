@@ -35,6 +35,15 @@
     A folder off this PC's disk (a USB drive, or a Google Drive or OneDrive
     folder that syncs to the internet). Every verified backup is copied there
     too. Given once, it is kept on later runs; -OffsiteDir "" turns it off.
+
+.PARAMETER Https
+    Serve the app over HTTPS (docs/HTTPS-PLAN.md). The first run makes a
+    certificate authority for this shop in -TlsDir and trusts it on this PC;
+    every run issues a fresh server certificate from it, so the names and the
+    LAN address stay current and no device needs to trust anything again.
+    Port 80 then only hands out the CA certificate (/nunabooks-ca.cer) and
+    redirects everything else. Given once, it is kept on later runs;
+    -Https:$false turns it off.
 #>
 
 param(
@@ -50,6 +59,9 @@ param(
     [string]$MysqlService = "NunaBooksMySQL",
     [string]$ApacheService = "NunaBooksApache",
     [string]$OffsiteDir,
+    [string]$TlsDir = "C:\NunaBooks\tls",
+    [int]$HttpsPort = 443,
+    [switch]$Https,
     [switch]$Firewall
 )
 
@@ -258,9 +270,14 @@ FLUSH PRIVILEGES;
 # C:\laragon\bin\mysql, a folder any Windows account can add to, and runs it as SYSTEM with the password.
 Set-EnvValue $envFile "NUNA_MYSQL_BIN" (Join-Path $MysqlDir "bin")
 # Every run as well, and the same address the desktop shortcut opens (section 6), port and all:
-# the logo, the Dashboard link and the error pages link to APP_URL.
-$appUrl = if ($Port -eq 80) { "http://$HostName" } else { "http://${HostName}:$Port" }
+# the logo, the Dashboard link and the error pages link to APP_URL. -Https is kept like -OffsiteDir:
+# a re-run without it reads the scheme already in .env, so it never turns HTTPS off by accident.
+$useHttps = if ($PSBoundParameters.ContainsKey("Https")) { [bool]$Https } else { (Get-Content $envFile -Raw) -match "(?m)^APP_URL=https://" }
+$appUrl = if ($useHttps) {
+    if ($HttpsPort -eq 443) { "https://$HostName" } else { "https://${HostName}:$HttpsPort" }
+} elseif ($Port -eq 80) { "http://$HostName" } else { "http://${HostName}:$Port" }
 Set-EnvValue $envFile "APP_URL" $appUrl
+Set-EnvValue $envFile "SESSION_SECURE_COOKIE" $(if ($useHttps) { "true" } else { "false" })
 # Only when given, so a re-run without it keeps the folder already set. The backup task runs as
 # SYSTEM, which sees neither mapped network drives nor Google Drive's streamed G: drive.
 if ($PSBoundParameters.ContainsKey("OffsiteDir")) {
@@ -314,19 +331,99 @@ foreach ($cache in @("config:cache", "route:cache", "view:cache")) {
 
 # --- 5. Apache with mod_fcgid as a service --------------------------------------------
 
+# --- 5a. HTTPS: this shop's own certificate authority and a server certificate from it ---
+# docs/HTTPS-PLAN.md. openssl.exe ships in Apache's bin folder beside mod_ssl.so. Each step writes
+# its own config file and points OPENSSL_CONF at it, since that folder has no default openssl.cnf.
+
+# OpenSSL writes progress to stderr, which Windows PowerShell 5.1 under "Stop" turns into a terminating
+# error, so it runs under Continue and is judged by its exit code alone.
+function Invoke-OpenSsl([string]$Title, [string]$OpenSsl, [string[]]$Arguments) {
+    Write-Host "==> $Title"
+    $ErrorActionPreference = "Continue"
+    $out = & $OpenSsl @Arguments 2>&1 | ForEach-Object { "$_" }
+    if ($LASTEXITCODE -ne 0) { throw "$Title failed (exit code $LASTEXITCODE): $($out -join "`n")" }
+    return $out
+}
+
+# The CA can vouch only for these names, anything under .local, and private addresses, so even a
+# stolen CA key cannot pass for a bank's website on browsers that enforce name constraints.
+function New-ShopCa([string]$OpenSsl, [string]$Dir, [string[]]$Names) {
+    $cnf = Join-Path $Dir "ca.cnf"
+    $lines = @("[req]", "prompt = no", "distinguished_name = dn", "x509_extensions = v3_ca",
+        "[dn]", "CN = NunaBooks shop CA ($env:COMPUTERNAME)",
+        "[v3_ca]", "basicConstraints = critical, CA:TRUE, pathlen:0", "keyUsage = critical, keyCertSign, cRLSign",
+        "subjectKeyIdentifier = hash", "nameConstraints = critical, @permitted", "[permitted]")
+    $i = 0
+    foreach ($name in @($Names) + "local") { $lines += "permitted;DNS.$i = $name"; $i++ }
+    $i = 0
+    foreach ($range in @("127.0.0.0/255.0.0.0", "10.0.0.0/255.0.0.0", "172.16.0.0/255.240.0.0", "192.168.0.0/255.255.0.0")) { $lines += "permitted;IP.$i = $range"; $i++ }
+    [IO.File]::WriteAllLines($cnf, $lines)
+    $env:OPENSSL_CONF = $cnf
+    [void](Invoke-OpenSsl "Making this shop's certificate authority (valid 10 years)" $OpenSsl @("req", "-x509", "-new", "-newkey", "rsa:3072", "-nodes", "-sha256", "-days", "3650", "-config", $cnf, "-keyout", (Join-Path $Dir "ca.key"), "-out", (Join-Path $Dir "ca.crt")))
+    [IO.File]::WriteAllLines((Join-Path $Dir "ca-names.txt"), $Names)
+}
+
+# 825 days is the longest an iPhone accepts. Written beside the live pair and moved over it only
+# once both exist, so a failed run never leaves Apache a key that does not match its certificate.
+function New-ServerCertificate([string]$OpenSsl, [string]$Dir, [string[]]$Names, [string[]]$Addresses) {
+    $cnf = Join-Path $Dir "server.cnf"
+    $lines = @("[req]", "prompt = no", "distinguished_name = dn", "[dn]", "CN = $($Names[0])",
+        "[v3_server]", "basicConstraints = critical, CA:FALSE", "keyUsage = critical, digitalSignature, keyEncipherment",
+        "extendedKeyUsage = serverAuth", "subjectKeyIdentifier = hash", "authorityKeyIdentifier = keyid", "subjectAltName = @names", "[names]")
+    for ($i = 0; $i -lt $Names.Count; $i++) { $lines += "DNS.$i = $($Names[$i])" }
+    for ($i = 0; $i -lt $Addresses.Count; $i++) { $lines += "IP.$i = $($Addresses[$i])" }
+    [IO.File]::WriteAllLines($cnf, $lines)
+    $env:OPENSSL_CONF = $cnf
+    $key = Join-Path $Dir "server.key.new"
+    $csr = Join-Path $Dir "server.csr"
+    $crt = Join-Path $Dir "server.crt.new"
+    [void](Invoke-OpenSsl "Making the HTTPS key" $OpenSsl @("req", "-new", "-newkey", "rsa:2048", "-nodes", "-config", $cnf, "-keyout", $key, "-out", $csr))
+    [void](Invoke-OpenSsl "Issuing the HTTPS certificate (valid 825 days)" $OpenSsl @("x509", "-req", "-sha256", "-days", "825", "-in", $csr, "-CA", (Join-Path $Dir "ca.crt"), "-CAkey", (Join-Path $Dir "ca.key"), "-CAcreateserial", "-extfile", $cnf, "-extensions", "v3_server", "-out", $crt))
+    Move-Item -Force $key (Join-Path $Dir "server.key")
+    Move-Item -Force $crt (Join-Path $Dir "server.crt")
+    Remove-Item $csr
+}
+
+$tls = $TlsDir -replace '\\', '/'
+if ($useHttps) {
+    $openssl = Join-Path $ApacheDir "bin\openssl.exe"
+    foreach ($required in @($openssl, (Join-Path $ApacheDir "modules\mod_ssl.so"), (Join-Path $ApacheDir "modules\mod_socache_shmcb.so"))) {
+        if (-not (Test-Path $required)) { throw "Not found: $required. HTTPS needs Apache's openssl.exe, mod_ssl.so and mod_socache_shmcb.so." }
+    }
+    # Locked before the CA key exists, so it is never readable by a cashier's Windows account.
+    New-Item -ItemType Directory -Force (Join-Path $TlsDir "download") | Out-Null
+    Lock-Folder $TlsDir
+    $computer = $env:COMPUTERNAME.ToLower()
+    $names = @($HostName, $computer, "$computer.local", "localhost") | Select-Object -Unique
+    $caCrt = Join-Path $TlsDir "ca.crt"
+    if (-not (Test-Path $caCrt)) {
+        New-ShopCa $openssl $TlsDir $names
+    }
+    else {
+        # The CA can only vouch for the names it was made with (and anything under .local).
+        $madeFor = @(Get-Content (Join-Path $TlsDir "ca-names.txt") -ErrorAction SilentlyContinue)
+        $outside = @($names | Where-Object { $_ -notin $madeFor -and $_ -notmatch '\.local$' })
+        if ($outside) {
+            throw "This shop's certificate authority was made for $($madeFor -join ', '), not $($outside -join ', ') (the PC or -HostName was renamed). Browsers would refuse the certificate. To start again, delete $TlsDir and run this again; then every phone, tablet and other PC must trust the new CA."
+        }
+    }
+    # The fixed LAN address the router hands this PC (a DHCP reservation), for phones and tablets.
+    $lan = @(Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -and $_.NetAdapter.Status -eq "Up" } |
+        ForEach-Object { $_.IPv4Address.IPAddress } | Where-Object { $_ -match '^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)' })
+    if (-not $lan) { Write-Warning "No private LAN address found, so phones must use https://$computer.local/ (run this again once the PC is on the shop network)." }
+    New-ServerCertificate $openssl $TlsDir $names (@("127.0.0.1") + $lan)
+    # Every run, so a device can fetch it, and the shop PC trusts it (Edge, Chrome and the update check).
+    $cer = Join-Path $TlsDir "download\nunabooks-ca.cer"
+    [void](Invoke-OpenSsl "Exporting the CA certificate for other devices" $openssl @("x509", "-in", $caCrt, "-outform", "der", "-out", $cer))
+    Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+    $fingerprint = ((Invoke-OpenSsl "Reading the CA fingerprint" $openssl @("x509", "-in", $caCrt, "-noout", "-fingerprint", "-sha256")) -join "" -split "=", 2)[1]
+    Remove-Item Env:OPENSSL_CONF
+}
+
 $public = (Join-Path $AppDir "public") -replace '\\', '/'
 $phpCgi = (Join-Path $PhpDir "php-cgi.exe") -replace '\\', '/'
 $phpRc = $PhpDir -replace '\\', '/'
-$vhost = Join-Path $ApacheDir "conf\extra\nunabooks.conf"
-[IO.File]::WriteAllLines($vhost, @(
-    "LoadModule fcgid_module modules/mod_fcgid.so",
-    "LoadModule rewrite_module modules/mod_rewrite.so",
-    "Listen $Port",
-    "FcgidInitialEnv PHPRC `"$phpRc`"",
-    "FcgidIOTimeout 300",
-    "FcgidMaxRequestLen 20971520",
-    "FcgidMaxRequestsPerProcess 1000",
-    "<VirtualHost *:$Port>",
+$site = @(
     "    ServerName $HostName",
     "    DocumentRoot `"$public`"",
     "    <Directory `"$public`">",
@@ -336,13 +433,60 @@ $vhost = Join-Path $ApacheDir "conf\extra\nunabooks.conf"
     "        AddHandler fcgid-script .php",
     "        FcgidWrapper `"$phpCgi`" .php",
     "        DirectoryIndex index.php",
-    "    </Directory>",
-    "</VirtualHost>"
-))
+    "    </Directory>"
+)
+$vhostLines = @(
+    "LoadModule fcgid_module modules/mod_fcgid.so",
+    "LoadModule rewrite_module modules/mod_rewrite.so",
+    "Listen $Port",
+    "FcgidInitialEnv PHPRC `"$phpRc`"",
+    "FcgidIOTimeout 300",
+    "FcgidMaxRequestLen 20971520",
+    "FcgidMaxRequestsPerProcess 1000"
+)
+if ($useHttps) {
+    $toHttps = if ($HttpsPort -eq 443) { "https://%{SERVER_NAME}" } else { "https://%{SERVER_NAME}:$HttpsPort" }
+    $vhostLines += @(
+        "<IfModule !socache_shmcb_module>", "    LoadModule socache_shmcb_module modules/mod_socache_shmcb.so", "</IfModule>",
+        "<IfModule !ssl_module>", "    LoadModule ssl_module modules/mod_ssl.so", "</IfModule>",
+        "Listen $HttpsPort",
+        "SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1",
+        "SSLSessionCache `"shmcb:logs/nunabooks_scache(512000)`"",
+        # Port 80 hands a new device the CA certificate and sends everything else to HTTPS. 302, not
+        # 301, and no HSTS: a browser must not remember it if HTTPS ever has to be turned off.
+        "<VirtualHost *:$Port>",
+        "    ServerName $HostName",
+        "    Alias /nunabooks-ca.cer `"$tls/download/nunabooks-ca.cer`"",
+        "    <Directory `"$tls/download`">",
+        "        Require all granted",
+        "        ForceType application/x-x509-ca-cert",
+        "    </Directory>",
+        "    RewriteEngine On",
+        "    RewriteRule ^/nunabooks-ca\.cer$ - [L]",
+        "    RewriteRule ^ $toHttps%{REQUEST_URI} [R=302,L]",
+        "</VirtualHost>",
+        "<VirtualHost *:$HttpsPort>"
+    ) + $site + @(
+        "    SSLEngine on",
+        "    SSLCertificateFile `"$tls/server.crt`"",
+        "    SSLCertificateKeyFile `"$tls/server.key`"",
+        "</VirtualHost>"
+    )
+}
+else {
+    $vhostLines += @("<VirtualHost *:$Port>") + $site + @("</VirtualHost>")
+}
+$vhost = Join-Path $ApacheDir "conf\extra\nunabooks.conf"
+[IO.File]::WriteAllLines($vhost, $vhostLines)
 $httpdConf = Join-Path $ApacheDir "conf\httpd.conf"
 $conf = Get-Content $httpdConf -Raw
 # Listen and the fcgid/rewrite modules come from nunabooks.conf; the stock ones would clash.
 $conf = $conf -replace "(?m)^Listen ", "#Listen " -replace "(?m)^LoadModule rewrite_module", "#LoadModule rewrite_module"
+# Laragon's own sites come first in httpd.conf, so its catch-all vhost (C:/Laragon/www) would answer
+# anyone who types this PC's name or address instead of nunabooks.local. NunaBooks is the only site here.
+$conf = $conf -replace '(?m)^(IncludeOptional\s+"?[^"\r\n]*sites-enabled)', '#$1'
+# Laragon's httpd-ssl.conf has its own "Listen 443", which would clash with nunabooks.conf's.
+if ($useHttps) { $conf = $conf -replace '(?m)^(Include\s+"?[^"\r\n]*httpd-ssl\.conf)', '#$1' }
 # A Laragon that has never been started still has Apache's stock SRVROOT ("c:/Apache24"), which is not
 # there, so httpd -t says "ServerRoot must be a valid directory". Point both lines at this Apache.
 $serverRoot = $ApacheDir -replace '\\', '/'
@@ -363,6 +507,11 @@ Restart-Service $ApacheService
 if ($Firewall -and -not (Get-NetFirewallRule -DisplayName "NunaBooks" -ErrorAction SilentlyContinue)) {
     New-NetFirewallRule -DisplayName "NunaBooks" -Direction Inbound -Protocol TCP -LocalPort $Port -Profile Private -Action Allow | Out-Null
     Write-Host "==> Firewall: port $Port open on PRIVATE networks only"
+}
+# Port 80 stays open as well: it hands a new device the CA certificate.
+if ($Firewall -and $useHttps -and -not (Get-NetFirewallRule -DisplayName "NunaBooks HTTPS" -ErrorAction SilentlyContinue)) {
+    New-NetFirewallRule -DisplayName "NunaBooks HTTPS" -Direction Inbound -Protocol TCP -LocalPort $HttpsPort -Profile Private -Action Allow | Out-Null
+    Write-Host "==> Firewall: port $HttpsPort open on PRIVATE networks only"
 }
 $hosts = "$env:SystemRoot\System32\drivers\etc\hosts"
 if ((Get-Content $hosts -Raw) -notmatch [regex]::Escape($HostName)) {
@@ -473,3 +622,15 @@ Write-Host ""
 Write-Host "NunaBooks is installed: $appUrl/"
 Write-Host "Open it and create the owner account. Then take the first backup: php artisan nuna:backup"
 Write-Host "After that a backup is taken every day at 21:00 (scheduled task NunaBooksBackup)."
+if ($useHttps) {
+    $httpHost = if ($Port -eq 80) { $env:COMPUTERNAME } else { "$($env:COMPUTERNAME):$Port" }
+    Write-Host ""
+    Write-Host "HTTPS is on. This PC already trusts it. Every other PC, phone and tablet must trust it ONCE:"
+    Write-Host "  open http://$httpHost/nunabooks-ca.cer on it and install the certificate (docs/HTTPS-PLAN.md has the steps)."
+    Write-Host "  Before trusting it, check its SHA-256 fingerprint is exactly:"
+    Write-Host ""
+    Write-Host "      $fingerprint"
+    Write-Host ""
+    $httpsPart = if ($HttpsPort -eq 443) { "" } else { ":$HttpsPort" }
+    if ($lan) { Write-Host "  Phones and tablets: https://$($lan[0])$httpsPart/ once the router always gives this PC that address (a DHCP reservation)." }
+}

@@ -1,6 +1,6 @@
 # Plan: HTTPS on the LAN
 
-**Status:** proposed, 2026-11-30. Nothing is built yet. Backlog item "HTTPS on the LAN" in [TASKS.md](TASKS.md).
+**Status:** step 1 built, 2026-11-30 (`scripts/install.ps1 -Https`), not yet run on a real install. Owner decisions taken (below). Backlog item "HTTPS on the LAN" in [TASKS.md](TASKS.md).
 
 ## Why
 
@@ -46,8 +46,8 @@ A real domain (about USD 10 a year) and a free Let's Encrypt certificate issued 
 
 | # | Change | Where | Proof |
 |---|---|---|---|
-| 1 | `-Https` switch: make the CA (once) and the server cert, write the 443 vhost and the port-80 redirect plus the `.cer` download, trust the CA on this PC, set `APP_URL` and `SESSION_SECURE_COOKIE`, open 443 in the firewall with `-Firewall`, shortcut to `https://` | `scripts/install.ps1` | `PowerShellScriptsTest` structural checks, plain ASCII, parses; a run on a spare Windows PC or VM |
-| 2 | Renew the server cert on any installer run once it has under 60 days left, reusing the CA, so devices need no new trust | `scripts/install.ps1` | same, with a backdated cert |
+| 1 | **Built.** `-Https` switch: make the CA (once) and the server cert, write the 443 vhost and the port-80 redirect plus the `.cer` download, trust the CA on this PC, set `APP_URL` and `SESSION_SECURE_COOKIE`, open 443 in the firewall with `-Firewall`, shortcut to `https://` | `scripts/install.ps1` | `PowerShellScriptsTest` structural checks, plain ASCII, parses. The certificate code ran against Laragon's OpenSSL 1.1.1 and 3.5, and Apache 2.4.70 served the generated config on loopback (see "What step 1 proved"). Still owed: a full run on a spare Windows PC or VM |
+| 2 | **Folded into step 1.** Every installer run issues a fresh server certificate from the kept CA, so it renews (and picks up a new LAN address) whatever its age, and devices need no new trust | `scripts/install.ps1` | as step 1 |
 | 3 | Preflight check "The HTTPS certificate is current": warn 60 days before expiry, fail once expired or when it doesn't name this PC's current IP | `PreflightService` | `tests/Services/PreflightTest` with test certificates |
 | 4 | Health page: CA fingerprint, the `.cer` link, and the device steps above | `Settings\Health` + view | `tests/Feature/Settings` screen test |
 | 5 | Feature test: under HTTPS the session cookie is `Secure`, and generated links are `https://` | `tests/Feature` | new test |
@@ -56,14 +56,23 @@ A real domain (about USD 10 a year) and a free Let's Encrypt certificate issued 
 
 Rough size: the installer work (1 and 2) is most of it, because it can only really be proven on a Windows machine. The rest is small.
 
-## Decisions for the owner
+## Owner decisions (2026-11-30)
 
-1. **Keep the CA's private key on the shop PC, or throw it away after use?** Keeping it (in a folder only Administrators and SYSTEM can open, as the app already is) lets the server certificate renew every two years with no device touched again. Throwing it away is safer if the PC is ever compromised, but then every device must trust a new CA at each renewal. **Recommended: keep it**, name-constrained.
-2. **Default on, or opt in?** Recommended: `-Https` is opt in for the first release, then becomes the default once one real shop has run it for a month.
-3. **Fixed IP:** can the owner set a DHCP reservation in the shop's router, or does someone need to do it for them?
+1. **Keep the CA's private key on the shop PC.** It lives in `C:\NunaBooks\tls` (`-TlsDir`), which only Administrators and SYSTEM can open, so the server certificate renews with no device touched again. Name-constrained.
+2. **Opt in with `-Https`.** Like `-OffsiteDir`, it is kept on later runs (read back from `APP_URL` in `.env`); `-Https:$false` turns it off. It may become the default once one real shop has run it for a month.
+3. **The owner sets the DHCP reservation in the router.**
+
+## What step 1 proved (2026-11-30, on the dev PC)
+
+- The installer's own `New-ShopCa` and `New-ServerCertificate`, run under Windows PowerShell 5.1 with Laragon's OpenSSL 1.1.1p and 3.5.9: the certificate verifies for `nunabooks.local`, the PC name, `<pc>.local`, `127.0.0.1` and the LAN address, and not for an old address. A `www.mybank.com` certificate signed by the same CA is refused ("permitted subtree violation"), so the name constraints hold. Life 825 days.
+- The installer's own vhost code, run against Apache 2.4.70 on loopback ports: `httpd -t` passes. Port 80 answers `/nunabooks-ca.cer` (200, `application/x-x509-ca-cert`, the DER file) and 302s everything else to `https://` with the path kept. Port 443 serves TLS 1.3 and `/up` returns 200. Windows' own certificate checks (curl's Schannel) accept the IP, `nunabooks.local` and the PC name, and refuse any other name. Laravel saw the request as secure (its session cookie came back `secure`) with no proxy settings.
+- Found and fixed on the way: OpenSSL's progress output on stderr ends a Windows PowerShell 5.1 script under `Stop` when output is captured, so OpenSSL runs through `Invoke-OpenSsl` (Continue, judged by exit code).
+- Also changed: the installer now comments out Laragon's `IncludeOptional .../sites-enabled/*.conf` on every run, HTTPS or not. Laragon's catch-all site came first, so anyone typing the PC's name or address got `C:/Laragon/www`, not NunaBooks, and a phone could not have fetched the CA certificate. Under `-Https` it also comments out Laragon's `httpd-ssl.conf`, whose own `Listen 443` would clash.
+- Not proved here: installing into `LocalMachine\Root`, the firewall rule and the service restart need an Administrator run on a spare PC or VM.
 
 ## Risks
 
 - **Certificate expiry is an outage.** If the server certificate lapses, every till shows a full-page warning. Mitigated by the 825-day life, the 60-day preflight warning on the Health page and the dashboard, and renewal on any installer run.
 - **A device that was never set up** shows a certificate warning. Staff may learn to click through it, which defeats the point. The Health page and INSTALL.md must make trusting the CA part of adding a till.
+- **No revocation list.** The certificates carry no CRL or OCSP address. Browsers and Windows PowerShell's `Invoke-WebRequest` (the update check) do not demand one for a private CA, but `curl.exe` on Windows refuses without `--ssl-no-revoke`. Anyone scripting against the shop PC with curl must pass it.
 - **Old Android versions** (before 7) or locked-down work phones may not allow user CAs at all. Those devices would need the domain approach or must stay off NunaBooks.

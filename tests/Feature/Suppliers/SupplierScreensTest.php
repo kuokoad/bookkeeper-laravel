@@ -278,3 +278,17 @@ it('does not report an overpaid supplier, before or after their next delivery', 
     expect(SupplierService::getSupplierBalance($this->other))->toBe(-5_000)
         ->and(LedgerService::payablesAgeingMismatches())->toBe([]);
 });
+
+it('puts the part of a payment its allocations leave over toward the opening debt', function () {
+    $product = Shop::product($this->actor, 'Beans', 1_000, 1_200);
+    SupplierService::recordOpeningDebt($this->other, 10_000, '2025-01-01', $this->actor);
+    $purchase = Shop::purchase($this->actor, $this->other, [[$product, 5_000, 1_000]], [], ['businessDate' => '2025-01-02']);
+    // GHS 80.00 paid, GHS 50.00 of it named against the purchase: the other GHS 30.00 settles opening debt.
+    SupplierPaymentService::recordSupplierPayment(['supplierId' => $this->other, 'businessDate' => '2025-01-03', 'paymentAccountId' => $this->cash, 'amount' => 8_000,
+        'allocations' => [['purchaseId' => $purchase['purchaseId'], 'amount' => 5_000]]], $this->actor);
+
+    expect(PurchaseService::getPurchaseOutstanding($purchase['purchaseId']))->toBe(0)
+        ->and((int) SupplierService::openingDebts($this->other)->first()->outstanding)->toBe(7_000)
+        ->and(SupplierService::getSupplierBalance($this->other))->toBe(7_000)
+        ->and(LedgerService::payablesAgeingMismatches())->toBe([]);
+});

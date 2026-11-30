@@ -94,9 +94,11 @@ final class SupplierPaymentService
 
             JournalService::readLockDate();
             $paymentNo = SequenceService::next(DocType::PaymentOut);
+            $openingDue = $openingAfterPayment ? null : $opening;
             [$allocations, $openingPaid] = isset($input['allocations'])
-                ? [$input['allocations'], 0]
-                : self::autoAllocate($input['supplierId'], $input['amount'], $openingAfterPayment ? null : $opening);
+                // What the named purchases leave over settles opening debt; an over-allocation is refused below.
+                ? [$input['allocations'], min(max(0, Money::subtract($input['amount'], Money::sum(array_column($input['allocations'], 'amount')))), (int) ($openingDue->outstanding ?? 0))]
+                : self::autoAllocate($input['supplierId'], $input['amount'], $openingDue);
             $paymentId = (int) DB::table('supplier_payments')->insertGetId([
                 'payment_no' => $paymentNo,
                 'supplier_id' => $input['supplierId'],

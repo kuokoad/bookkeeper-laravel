@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Domain\Accounting\ChartOfAccounts;
+use App\Domain\Errors\ConflictError;
 use App\Domain\Errors\ValidationError;
 use App\Livewire\Suppliers\Form;
 use App\Livewire\Suppliers\Index;
@@ -15,6 +16,8 @@ use App\Services\Reporting\LedgerService;
 use App\Services\SupplierPaymentService;
 use App\Services\SupplierService;
 use App\Support\Clock;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Livewire\Livewire;
 use Tests\Support\Shop;
 
@@ -139,8 +142,8 @@ it('carries opening debt through payment, historical ageing and payment void', f
 
 it('applies one supplier payment to opening debt and purchases in date order', function () {
     $product = Shop::product($this->actor, 'Beans', 1_000, 1_200);
-    $older = Shop::purchase($this->actor, $this->other, [[$product, 1_000, 1_000]], [], ['businessDate' => '2025-01-01']);
-    SupplierService::recordOpeningDebt($this->other, 5_000, '2025-01-02', $this->actor);
+    SupplierService::recordOpeningDebt($this->other, 5_000, '2025-01-01', $this->actor);
+    $older = Shop::purchase($this->actor, $this->other, [[$product, 1_000, 1_000]], [], ['businessDate' => '2025-01-02']);
     $later = Shop::purchase($this->actor, $this->other, [[$product, 1_000, 1_000]], [], ['businessDate' => '2025-01-03']);
     SupplierPaymentService::recordSupplierPayment(['supplierId' => $this->other, 'businessDate' => '2025-01-04', 'paymentAccountId' => $this->cash, 'amount' => 6_500], $this->actor);
     expect(PurchaseService::getPurchaseOutstanding($older['purchaseId']))->toBe(0)
@@ -158,4 +161,120 @@ it('refuses unauthorized, future and nonpositive supplier opening debt', functio
     PeriodLockService::setLock('2025-01-31', $this->actor);
     $page->set('openingDate', '2025-01-01')->set('openingAmount', '10')->call('recordOpeningDebt')->assertHasErrors('opening');
     expect(SupplierService::openingDebts($this->other))->toBeEmpty()->and(SupplierService::getSupplierBalance($this->other))->toBe(0);
+});
+
+it('refuses a second opening debt for the same supplier', function () {
+    SupplierService::recordOpeningDebt($this->other, 100_000, '2025-01-01', $this->actor);
+
+    expect(fn () => SupplierService::recordOpeningDebt($this->other, 50_000, '2025-01-01', $this->actor))->toThrow(ConflictError::class, 'already been entered');
+    expect(SupplierService::getSupplierBalance($this->other))->toBe(100_000)
+        ->and(DB::table('journal_entries')->where('source_type', 'OPENING_BALANCE')->where('source_id', $this->other)->count())->toBe(1);
+});
+
+it('refuses to roll back the opening debt migration while a debt is recorded', function () {
+    SupplierService::recordOpeningDebt($this->other, 100_000, '2025-01-01', $this->actor);
+    $migration = require database_path('migrations/2026_11_27_000100_add_supplier_opening_debt.php');
+
+    expect(fn () => $migration->down())->toThrow(RuntimeException::class, 'opening debts are recorded');
+    expect(Schema::hasColumn('suppliers', 'opening_entry_id'))->toBeTrue()
+        ->and(Schema::hasColumn('supplier_payments', 'opening_paid_minor'))->toBeTrue()
+        ->and(SupplierService::getSupplierBalance($this->other))->toBe(100_000);
+});
+
+it('agrees with each supplier balance: ageing as of today equals the A/P balance, with opening debt and payments', function () {
+    SupplierService::recordOpeningDebt($this->other, 100_000, '2025-01-01', $this->actor);
+    SupplierPaymentService::recordSupplierPayment(['supplierId' => $this->other, 'businessDate' => '2025-01-02', 'paymentAccountId' => $this->cash, 'amount' => 30_000], $this->actor);
+    SupplierPaymentService::recordSupplierPayment(['supplierId' => $this->supplierId, 'businessDate' => Clock::today(), 'paymentAccountId' => $this->cash, 'amount' => 4_000], $this->actor);
+
+    expect(LedgerService::payablesAgeingMismatches())->toBe([])
+        ->and(SupplierService::getSupplierBalance($this->other))->toBe(70_000)
+        ->and(SupplierService::getSupplierBalance($this->supplierId))->toBe(6_000);
+});
+
+it('reports a supplier whose ageing disagrees with the balance, on the accounting page too', function () {
+    $paid = SupplierPaymentService::recordSupplierPayment(['supplierId' => $this->supplierId, 'businessDate' => Clock::today(), 'paymentAccountId' => $this->cash, 'amount' => 4_000], $this->actor);
+    // Tamper directly: the GHS 40.00 payment now claims to have settled GHS 60.00 of the purchase.
+    DB::table('supplier_payment_allocations')->where('payment_id', $paid['paymentId'])->update(['amount_minor' => 6_000]);
+
+    expect(LedgerService::payablesAgeingMismatches())->toBe([
+        ['partyId' => $this->supplierId, 'aged' => 4_000, 'credit' => 0, 'balance' => 6_000],
+    ]);
+    signedIn($this->ownerId)->get('/accounting')->assertOk()->assertSee('supplier ageing does not match supplier balances (1 supplier)');
+});
+
+it('counts a payment no document took as credit, not as a mismatch', function () {
+    SupplierService::recordOpeningDebt($this->other, 100_000, '2025-01-01', $this->actor);
+    SupplierPaymentService::recordSupplierPayment(['supplierId' => $this->other, 'businessDate' => '2025-01-02', 'paymentAccountId' => $this->cash, 'amount' => 30_000], $this->actor);
+    // The ledger cannot tell a payment meant for the opening debt from one paid in advance: both are credit.
+    DB::table('supplier_payments')->where('supplier_id', $this->other)->update(['opening_paid_minor' => 0]);
+
+    expect(LedgerService::payablesAgeingMismatches())->toBe([]);
+});
+
+it('refuses a payment that predates the opening debt, even when overpayment is allowed', function () {
+    SupplierService::recordOpeningDebt($this->other, 100_000, '2025-01-01', $this->actor);
+    DB::table('business_settings')->where('id', 1)->update(['allow_overpayment' => true]);
+
+    expect(fn () => SupplierPaymentService::recordSupplierPayment(['supplierId' => $this->other, 'businessDate' => '2024-12-31', 'paymentAccountId' => $this->cash, 'amount' => 30_000], $this->actor))
+        ->toThrow(ValidationError::class, 'predates the opening debt');
+    expect(SupplierService::getSupplierBalance($this->other))->toBe(100_000);
+});
+
+it('refuses opening debt dated on or after a purchase or payment of the supplier', function () {
+    $product = Shop::product($this->actor, 'Beans', 1_000, 1_200);
+    Shop::purchase($this->actor, $this->other, [[$product, 1_000, 1_000]], [], ['businessDate' => '2025-01-05']);
+
+    expect(fn () => SupplierService::recordOpeningDebt($this->other, 5_000, '2025-01-05', $this->actor))
+        ->toThrow(ConflictError::class, "Opening debt must be dated before Kumasi Wholesale's first purchase or payment, on 05 Jan 2025.");
+    expect(SupplierService::openingDebts($this->other))->toBeEmpty();
+});
+
+it('refuses opening debt for a supplier who already owes money, so the same debt is not counted twice, and says to pay first', function () {
+    $product = Shop::product($this->actor, 'Beans', 1_000, 1_200);
+    Shop::purchase($this->actor, $this->other, [[$product, 1_000, 1_000]], [], ['businessDate' => '2025-01-05']);
+
+    expect(fn () => SupplierService::recordOpeningDebt($this->other, 5_000, '2025-01-01', $this->actor))
+        ->toThrow(ConflictError::class, 'You owe Kumasi Wholesale GHS 10.00 for what is recorded here. Pay that first, then enter the opening debt.');
+    expect(SupplierService::getSupplierBalance($this->other))->toBe(1_000);
+});
+
+it('refuses opening debt while a supplier holds a credit, and says how to clear it', function () {
+    DB::table('business_settings')->where('id', 1)->update(['allow_overpayment' => true]);
+    SupplierPaymentService::recordSupplierPayment(['supplierId' => $this->other, 'businessDate' => '2025-01-05', 'paymentAccountId' => $this->cash, 'amount' => 2_000], $this->actor);
+
+    expect(fn () => SupplierService::recordOpeningDebt($this->other, 5_000, '2025-01-01', $this->actor))
+        ->toThrow(ConflictError::class, 'Kumasi Wholesale holds a credit of GHS 20.00 here. Void that payment, enter the opening debt, then record the payment again.');
+    expect(SupplierService::openingDebts($this->other))->toBeEmpty();
+});
+
+it('says when the books lock leaves no date open for opening debt', function () {
+    $product = Shop::product($this->actor, 'Beans', 1_000, 1_200);
+    Shop::purchase($this->actor, $this->other, [[$product, 1_000, 1_000]], [], ['businessDate' => '2025-01-05']);
+    SupplierPaymentService::recordSupplierPayment(['supplierId' => $this->other, 'businessDate' => '2025-01-06', 'paymentAccountId' => $this->cash, 'amount' => 1_000], $this->actor);
+    DB::table('business_settings')->where('id', 1)->update(['books_locked_before' => '2025-01-10']);
+
+    expect(fn () => SupplierService::recordOpeningDebt($this->other, 5_000, '2025-01-01', $this->actor))
+        ->toThrow(ConflictError::class, "The books are closed up to 10 Jan 2025, and opening debt must be dated before Kumasi Wholesale's first purchase or payment on 05 Jan 2025, so no date is open. Ask the owner to move the lock back before 05 Jan 2025.");
+    expect(SupplierService::openingDebts($this->other))->toBeEmpty();
+});
+
+it('refuses opening debt for an archived supplier, and says why', function () {
+    SupplierService::setSupplierActive($this->other, false, $this->actor);
+
+    expect(fn () => SupplierService::recordOpeningDebt($this->other, 5_000, '2025-01-01', $this->actor))->toThrow(ConflictError::class, 'is archived');
+});
+
+it('does not report an overpaid supplier, before or after their next delivery', function () {
+    SupplierService::recordOpeningDebt($this->other, 10_000, '2025-01-01', $this->actor);
+    DB::table('business_settings')->where('id', 1)->update(['allow_overpayment' => true]);
+    SupplierPaymentService::recordSupplierPayment(['supplierId' => $this->other, 'businessDate' => Clock::today(), 'paymentAccountId' => $this->cash, 'amount' => 20_000], $this->actor);
+
+    expect(SupplierService::getSupplierBalance($this->other))->toBe(-10_000)
+        ->and(LedgerService::payablesAgeingMismatches())->toBe([]);
+
+    // GHS 50.00 delivered against the GHS 100.00 credit: ageing shows the purchase, the credit covers it.
+    $product = Shop::product($this->actor, 'Beans', 1_000, 1_200);
+    Shop::purchase($this->actor, $this->other, [[$product, 5_000, 1_000]]);
+    expect(SupplierService::getSupplierBalance($this->other))->toBe(-5_000)
+        ->and(LedgerService::payablesAgeingMismatches())->toBe([]);
 });

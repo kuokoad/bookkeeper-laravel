@@ -13,6 +13,7 @@ use App\Enums\AccountType;
 use App\Services\PurchaseService;
 use App\Services\SaleService;
 use App\Services\SupplierService;
+use App\Support\Clock;
 use App\Support\Row;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -332,6 +333,39 @@ final class LedgerService
             ->get(['purchases.id', 'purchases.business_date', 'purchases.due_date', 'purchases.supplier_id', 'suppliers.name', 'suppliers.phone']);
 
         return self::age($rows->concat(SupplierService::openingDebts(asAt: $asAt)), PurchaseService::getOutstandingByPurchase(['asAt' => $asAt]), 'supplier_id', $asAt);
+    }
+
+    /**
+     * Every supplier whose payables ageing total (as of today), less their credit, differs from the
+     * balance the supplier page shows. Ageing is what is still owed on each document; credit is the
+     * part of each posted payment no document took (paid in advance, or past what was owed); the
+     * balance is the A/P ledger. Aged less credit must equal the balance, or one figure is wrong.
+     * Kept out of checkBooksIntegrity: backup and restore run that on older schemas, which lack opening_paid_minor.
+     *
+     * @return list<array{partyId: int, aged: int, credit: int, balance: int}>
+     */
+    public static function payablesAgeingMismatches(): array
+    {
+        $aged = array_column(self::getPayablesAgeing(Clock::today()), 'total', 'partyId');
+        $balances = SupplierService::getAllSupplierBalances();
+        // Per payment, floored at zero: a payment that claims to settle more than it paid is a mismatch, not negative credit.
+        $credits = DB::table('supplier_payments')->where('supplier_payments.status', 'POSTED')
+            ->groupBy('supplier_payments.supplier_id')
+            ->selectRaw('`supplier_payments`.`supplier_id` AS id, SUM(GREATEST(0, `supplier_payments`.`amount_minor` - `supplier_payments`.`opening_paid_minor`
+                - (SELECT COALESCE(SUM(`a`.`amount_minor`), 0) FROM `supplier_payment_allocations` `a` WHERE `a`.`payment_id` = `supplier_payments`.`id`))) AS c')
+            ->pluck('c', 'id')->all();
+
+        $mismatches = [];
+        foreach (array_unique([...array_keys($aged), ...array_keys($balances), ...array_keys($credits)]) as $id) {
+            $owed = (int) ($aged[$id] ?? 0);
+            $credit = (int) ($credits[$id] ?? 0);
+            $balance = (int) ($balances[$id] ?? 0);
+            if (Money::subtract($owed, $credit) !== $balance) {
+                $mismatches[] = ['partyId' => (int) $id, 'aged' => $owed, 'credit' => $credit, 'balance' => $balance];
+            }
+        }
+
+        return $mismatches;
     }
 
     /**

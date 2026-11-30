@@ -44,7 +44,8 @@ function riExpectReportsAgree(string $label): void
     $integrity = LedgerService::checkBooksIntegrity();
     expect($integrity['receivablesMatch'])->toBeTrue("{$label}: A/R subledger vs control")
         ->and($integrity['payablesMatch'])->toBeTrue("{$label}: A/P subledger vs control")
-        ->and($integrity['untracedEntries'])->toBe(0, "{$label}: untraced entries");
+        ->and($integrity['untracedEntries'])->toBe(0, "{$label}: untraced entries")
+        ->and(LedgerService::payablesAgeingMismatches())->toBe([], "{$label}: supplier ageing vs balances");
 
     foreach (DB::table('products')->pluck('id') as $id) {
         expect(InventoryService::verifyProductStock((int) $id)['ok'])->toBeTrue("{$label}: stock drift p{$id}");

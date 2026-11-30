@@ -143,7 +143,7 @@ final class Index extends Component
 
     public function render(): View
     {
-        $integrity = LedgerService::checkBooksIntegrity();
+        $integrity = [...LedgerService::checkBooksIntegrity(), 'payablesAgeingMismatches' => LedgerService::payablesAgeingMismatches()];
         $problems = [];
         if (! $integrity['trialBalanced']) {
             $problems[] = 'total debits do not equal total credits';
@@ -156,6 +156,10 @@ final class Index extends Component
         }
         if (! $integrity['payablesMatch']) {
             $problems[] = 'supplier balances do not match the A/P account';
+        }
+        if ($integrity['payablesAgeingMismatches'] !== []) {
+            $count = count($integrity['payablesAgeingMismatches']);
+            $problems[] = "supplier ageing does not match supplier balances ({$count} supplier".($count === 1 ? '' : 's').')';
         }
         if ($integrity['untracedEntries'] > 0) {
             $problems[] = "{$integrity['untracedEntries']} entry/entries cannot be traced to a transaction";

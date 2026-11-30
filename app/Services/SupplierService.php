@@ -10,6 +10,7 @@ use App\Domain\Accounting\Journal;
 use App\Domain\BusinessDate;
 use App\Domain\Errors\ConflictError;
 use App\Domain\Errors\NotFoundError;
+use App\Domain\Errors\PeriodLockedError;
 use App\Domain\Errors\ValidationError;
 use App\Domain\JsCompat;
 use App\Domain\Money;
@@ -109,18 +110,61 @@ final class SupplierService
         }
         Tx::run(function () use ($supplierId, $amount, $date, $actor): void {
             $supplier = self::lockSupplier($supplierId) ?? throw new NotFoundError('Supplier', $supplierId);
-            if (! $supplier->is_active || $supplier->opening_entry_id !== null) {
-                throw new ConflictError('Opening debt can only be entered once for an active supplier.');
+            // The journal is the record: a second entry would double the debt.
+            if (self::openingEntriesQuery()->where('journal_entries.source_id', $supplierId)->exists()) {
+                throw new ConflictError('Opening debt has already been entered for this supplier.');
+            }
+            if (! $supplier->is_active) {
+                throw new ConflictError("{$supplier->name} is archived. Restore them before entering opening debt.");
+            }
+            // Dated before every purchase and payment, so allocation (opening first) and ageing agree.
+            $first = collect([
+                DB::table('purchases')->where('purchases.supplier_id', $supplierId)->where('purchases.status', 'POSTED')->min('purchases.business_date'),
+                DB::table('supplier_payments')->where('supplier_payments.supplier_id', $supplierId)->where('supplier_payments.status', 'POSTED')->min('supplier_payments.business_date'),
+            ])->filter()->min();
+            if ($first !== null) {
+                $firstDay = PeriodLockedError::forUser((string) $first);
+                $lockedBefore = JournalService::readLockDate();
+                // Every date before the first activity is locked: say so, rather than send the owner between two refusals.
+                if ($lockedBefore !== null && $lockedBefore >= BusinessDate::addDays((string) $first, -1)) {
+                    throw new ConflictError('The books are closed up to '.PeriodLockedError::forUser($lockedBefore).", and opening debt must be dated before {$supplier->name}'s first purchase or payment on {$firstDay}, so no date is open. Ask the owner to move the lock back before {$firstDay}.");
+                }
+                if ($date >= $first) {
+                    throw new ConflictError("Opening debt must be dated before {$supplier->name}'s first purchase or payment, on {$firstDay}.");
+                }
+            }
+            // A balance already in the system means the same debt may be entered twice.
+            $balance = self::getSupplierBalance($supplierId);
+            if ($balance !== 0) {
+                $currency = DB::table('business_settings')->where('id', 1)->value('currency_code') ?? 'GHS';
+                throw new ConflictError($balance > 0
+                    ? "You owe {$supplier->name} ".Money::format($balance, $currency).' for what is recorded here. Pay that first, then enter the opening debt.'
+                    : "{$supplier->name} holds a credit of ".Money::format(-$balance, $currency).' here. Void that payment, enter the opening debt, then record the payment again.');
             }
             $posted = JournalService::post($date, JournalSourceType::OpeningBalance, [
                 Journal::debit(JournalService::accountIdByCode(ChartOfAccounts::OPENING_BALANCE_EQUITY), $amount),
                 Journal::credit(JournalService::accountIdByCode(ChartOfAccounts::ACCOUNTS_PAYABLE), $amount, ['supplierId' => $supplierId]),
             ], sourceId: $supplierId, memo: "Opening debt for {$supplier->name}", isOpening: true, actor: $actor);
-            DB::table('suppliers')->where('id', $supplierId)->update(['opening_entry_id' => $posted['entryId']]);
             AuditService::write(AuditAction::Create, 'supplier_opening_debt', "Recorded opening debt for {$supplier->name}", $supplierId, $actor, [
                 'amountMinor' => $amount, 'businessDate' => $date, 'entryNo' => $posted['entryNo'],
             ]);
         });
+    }
+
+    /**
+     * The opening-debt journal entries: one per supplier, tagged by source_id (setup balances carry none).
+     * Joined to the supplier's A/P credit line, so a reversed or edited link cannot hide a debt.
+     */
+    private static function openingEntriesQuery(): Builder
+    {
+        return DB::table('journal_entries')
+            ->join('journal_lines', 'journal_lines.entry_id', '=', 'journal_entries.id')
+            ->join('accounts', 'accounts.id', '=', 'journal_lines.account_id')
+            ->where('journal_entries.source_type', JournalSourceType::OpeningBalance->value)
+            ->whereNotNull('journal_entries.source_id')
+            ->where('accounts.code', ChartOfAccounts::ACCOUNTS_PAYABLE)
+            ->where('journal_lines.credit_minor', '>', 0)
+            ->whereColumn('journal_lines.supplier_id', 'journal_entries.source_id');
     }
 
     /** Opening documents with the portion still unpaid, optionally as of a trading date. */
@@ -132,9 +176,8 @@ final class SupplierService
         $payments->groupBy('supplier_payments.supplier_id')
             ->selectRaw('supplier_payments.supplier_id, SUM(supplier_payments.opening_paid_minor) AS paid');
 
-        return DB::table('suppliers')->join('journal_entries', 'journal_entries.id', '=', 'suppliers.opening_entry_id')
-            ->join('journal_lines', 'journal_lines.entry_id', '=', 'journal_entries.id')
-            ->whereColumn('journal_lines.supplier_id', 'suppliers.id')
+        return self::openingEntriesQuery()
+            ->join('suppliers', 'suppliers.id', '=', 'journal_entries.source_id')
             ->leftJoinSub($payments, 'payments', 'payments.supplier_id', '=', 'suppliers.id')
             ->when($supplierId !== null, fn ($q) => $q->where('suppliers.id', $supplierId))
             ->when($asAt !== null, fn ($q) => $q->where('journal_entries.entry_date', '<=', $asAt))

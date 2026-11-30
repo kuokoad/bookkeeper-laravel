@@ -68,8 +68,9 @@ describe('dashboard financial classification', function () {
             'trialBalanced' => true, 'totalDebit' => 100, 'totalCredit' => 100, 'difference' => 0,
             'unbalancedEntries' => [['id' => 1, 'entryNo' => 'J1', 'difference' => 10]],
             'receivablesMatch' => false, 'payablesMatch' => true, 'untracedEntries' => 1,
+            'payablesAgeingMismatches' => [['partyId' => 1, 'aged' => 200, 'credit' => 0, 'balance' => 100]],
         ];
-        expect(array_column(Dashboard::integrityChecks($check), 'passed'))->toBe([true, false, false, true, false]);
+        expect(array_column(Dashboard::integrityChecks($check), 'passed'))->toBe([true, false, false, true, false, false]);
     });
 });
 

@@ -93,6 +93,7 @@ final class Dashboard
             ['label' => 'Customer balances match control account', 'passed' => $check['receivablesMatch']],
             ['label' => 'Supplier balances match control account', 'passed' => $check['payablesMatch']],
             ['label' => 'Entries have source references', 'passed' => $check['untracedEntries'] === 0],
+            ['label' => 'Supplier ageing matches supplier balances', 'passed' => $check['payablesAgeingMismatches'] === []],
         ];
     }
 }

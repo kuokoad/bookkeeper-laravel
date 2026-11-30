@@ -21,7 +21,8 @@ final class PeriodLockedError extends ConflictError
         );
     }
 
-    private static function forUser(string $date): string
+    /** A trading date as the shop reads it: 2025-01-05 is "5 Jan 2025". */
+    public static function forUser(string $date): string
     {
         [$year, $month, $day] = explode('-', $date) + ['', '', ''];
 

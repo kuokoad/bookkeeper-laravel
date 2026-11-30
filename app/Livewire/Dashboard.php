@@ -73,7 +73,7 @@ final class Dashboard extends Component
         $profitPeriod = ['from' => substr($today, 0, 7).'-01', 'to' => $today];
 
         $paymentAccounts = $shows['money'] ? BalancesService::getPaymentAccountBalances() : [];
-        $booksCheck = $shows['money'] ? LedgerService::checkBooksIntegrity() : null;
+        $booksCheck = $shows['money'] ? [...LedgerService::checkBooksIntegrity(), 'payablesAgeingMismatches' => LedgerService::payablesAgeingMismatches()] : null;
         $receivables = $shows['owed'] ? CustomerService::getTotalReceivables() : null;
         $ageing = $shows['owed'] ? LedgerService::getReceivablesAgeing($today) : [];
         $reconciliation = $shows['reconciliation'] ? ReconciliationService::getReconciliationOverview() : [];

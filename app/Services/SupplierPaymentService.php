@@ -77,10 +77,11 @@ final class SupplierPaymentService
             $currentBalance = SupplierService::getSupplierBalance($input['supplierId']);
             $settings = DB::table('business_settings')->where('id', 1)->first();
             $currency = $settings->currency_code ?? 'GHS';
-            $opening = $supplier->opening_entry_id === null ? null : SupplierService::openingDebts($input['supplierId'])->first();
+            $opening = SupplierService::openingDebts($input['supplierId'])->first();
             $openingAfterPayment = $opening && $opening->business_date > $input['businessDate'];
             $available = $openingAfterPayment ? Money::subtract($currentBalance, (int) $opening->outstanding) : $currentBalance;
-            if ($openingAfterPayment && $input['amount'] > $available && ! ($settings->allow_overpayment ?? false)) {
+            // Not the overpayment switch: paying past the non-opening debt would leave the opening debt unpaid and the date wrong.
+            if ($openingAfterPayment && $input['amount'] > $available) {
                 throw new ValidationError('This payment predates the opening debt. Check the payment date.');
             }
             if ($input['amount'] > $currentBalance && ! ($settings->allow_overpayment ?? false)) {

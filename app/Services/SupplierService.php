@@ -86,6 +86,71 @@ final class SupplierService
             ->all();
     }
 
+    /** This supplier's Accounts Payable lines joined to their entries, unordered. */
+    private static function payableLines(int $supplierId): Builder
+    {
+        return DB::table('journal_lines')
+            ->join('journal_entries', 'journal_entries.id', '=', 'journal_lines.entry_id')
+            ->join('accounts', 'accounts.id', '=', 'journal_lines.account_id')
+            ->where('journal_lines.supplier_id', $supplierId)
+            ->where('accounts.code', ChartOfAccounts::ACCOUNTS_PAYABLE);
+    }
+
+    /**
+     * One supplier's statement over a period, inclusive at both ends: what was
+     * owed before it (every earlier line, not worked back from today), each
+     * movement oldest first with the balance after it, and the closing figure.
+     * Read from the same A/P lines as getSupplierBalance, so the closing figure
+     * is the balance on the last day. A purchase paid in full at delivery never
+     * touched what was owed, so it is not a line. A void is its own line on the
+     * day it was voided, described by its memo (its lines copy the original's).
+     *
+     * @return array{opening: int, increase: int, decrease: int, closing: int, truncated: bool,
+     *     lines: list<array{entryId: int, entryNo: string, date: string, sourceType: string, sourceId: ?int, detail: string, increase: int, decrease: int, balance: int}>}
+     */
+    public static function getSupplierStatement(int $supplierId, string $from, string $to): array
+    {
+        $opening = (int) self::payableLines($supplierId)->where('journal_entries.entry_date', '<', $from)
+            ->selectRaw('COALESCE(SUM(`journal_lines`.`credit_minor` - `journal_lines`.`debit_minor`), 0) AS net')->value('net');
+
+        $window = fn (): Builder => self::payableLines($supplierId)->whereBetween('journal_entries.entry_date', [$from, $to]);
+        $totals = $window()->selectRaw('COUNT(*) AS cnt, COALESCE(SUM(`journal_lines`.`credit_minor`), 0) AS up, COALESCE(SUM(`journal_lines`.`debit_minor`), 0) AS down')->first();
+
+        $rows = $window()
+            ->selectRaw('`journal_entries`.`id` AS entry_id, `journal_entries`.`entry_no`, `journal_entries`.`entry_date`,
+                `journal_entries`.`source_type`, `journal_entries`.`source_id`, `journal_entries`.`memo`,
+                `journal_entries`.`reverses_entry_id`, `journal_lines`.`description`,
+                `journal_lines`.`credit_minor` AS up, `journal_lines`.`debit_minor` AS down,
+                ? + SUM(`journal_lines`.`credit_minor` - `journal_lines`.`debit_minor`)
+                    OVER (ORDER BY `journal_entries`.`entry_date` ASC, `journal_entries`.`id` ASC, `journal_lines`.`id` ASC
+                          ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS balance', [$opening])
+            ->orderBy('journal_entries.entry_date')->orderBy('journal_entries.id')->orderBy('journal_lines.id')
+            ->limit(Filters::MAX_LIST_ROWS)
+            ->get();
+
+        $increase = (int) $totals->up;
+        $decrease = (int) $totals->down;
+
+        return [
+            'opening' => $opening,
+            'increase' => $increase,
+            'decrease' => $decrease,
+            'closing' => Money::subtract(Money::add($opening, $increase), $decrease),
+            'truncated' => (int) $totals->cnt > $rows->count(),
+            'lines' => $rows->map(fn (object $row): array => [
+                'entryId' => (int) $row->entry_id,
+                'entryNo' => $row->entry_no,
+                'date' => (string) $row->entry_date,
+                'sourceType' => $row->source_type,
+                'sourceId' => $row->source_id === null ? null : (int) $row->source_id,
+                'detail' => (string) ($row->reverses_entry_id !== null ? $row->memo : ($row->description ?? $row->memo)),
+                'increase' => (int) $row->up,
+                'decrease' => (int) $row->down,
+                'balance' => (int) $row->balance,
+            ])->all(),
+        ];
+    }
+
     /** Owed by the shop to everyone: the payables figure. */
     public static function getTotalPayables(): int
     {

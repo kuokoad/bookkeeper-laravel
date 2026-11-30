@@ -294,3 +294,33 @@ it('puts the part of a payment its allocations leave over toward the opening deb
         ->and(SupplierService::getSupplierBalance($this->other))->toBe(7_000)
         ->and(LedgerService::payablesAgeingMismatches())->toBe([]);
 });
+
+it('prints a supplier statement with a running balance for somebody with the right', function () {
+    $purchaseNo = DB::table('purchases')->where('supplier_id', $this->supplierId)->value('purchase_no');
+    SupplierPaymentService::recordSupplierPayment([
+        'supplierId' => $this->supplierId, 'businessDate' => '2026-08-20', 'paymentAccountId' => $this->cash, 'amount' => 4_000,
+    ], $this->actor);
+
+    signedIn(staff(['suppliers' => viewOnly()], 'efua'))->get("/suppliers/{$this->supplierId}/statement?from=2026-08-01&to=2026-08-31")->assertOk()
+        ->assertSee('Supplier statement')->assertSee('Makola Depot')
+        ->assertSeeInOrder(['Owed at the start', "{$purchaseNo} on credit", '100.00', 'settles debt', '40.00', '60.00', 'Owed at the end', 'GHS 60.00'])
+        ->assertDontSee('Kumasi Wholesale');
+    // From the day after the purchase: it is in the opening figure, not a line.
+    signedIn($this->ownerId)->get("/suppliers/{$this->supplierId}/statement?from=2026-08-18&to=2026-08-31")->assertOk()
+        ->assertSeeInOrder(['Owed at the start', '100.00', 'settles debt'])->assertDontSee("{$purchaseNo} on credit");
+    signedIn($this->ownerId)->get("/suppliers/{$this->supplierId}")->assertSee("/suppliers/{$this->supplierId}/statement");
+});
+
+it('resolves the statement dates it was given and refuses everyone else', function () {
+    $today = Clock::today();
+    // Ends the wrong way round are swapped; an end after today stops at today; junk is ignored.
+    signedIn($this->ownerId)->get("/suppliers/{$this->supplierId}/statement?from=2026-08-31&to=2026-08-01")
+        ->assertSeeHtml('value="2026-08-01"')->assertSeeHtml('value="2026-08-31"');
+    signedIn($this->ownerId)->get("/suppliers/{$this->supplierId}/statement?from=2026-08-01&to=2999-01-01")
+        ->assertSeeHtml('value="'.$today.'"');
+    signedIn($this->ownerId)->get("/suppliers/{$this->supplierId}/statement?from=junk")->assertOk()
+        ->assertSeeHtml('value="'.$today.'"');
+
+    signedIn(staff(['products' => viewOnly()], 'kofi'))->get("/suppliers/{$this->supplierId}/statement")->assertRedirect('/no-access?area=suppliers');
+    signedIn($this->ownerId)->get('/suppliers/999999/statement')->assertNotFound();
+});

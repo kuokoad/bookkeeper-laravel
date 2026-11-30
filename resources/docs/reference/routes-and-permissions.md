@@ -72,6 +72,7 @@ that is code, and wrong for someone who typed an address.
 | `/suppliers`, `/suppliers/{id}` | `suppliers` view |
 | `/suppliers/new` | `suppliers` create |
 | `/suppliers/{id}/edit` | `suppliers` edit |
+| `/suppliers/{id}/statement` | `suppliers` view |
 
 ### Money
 

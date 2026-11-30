@@ -33,7 +33,11 @@ supplier.
 ### See what you owe
 
 - **Suppliers → the supplier** shows their balance and every payment you have made
-  them.
+  them. Their **Statement** page lists everything that changed what you owe them
+  over a period you choose (this year by default): opening debt, purchases on
+  credit, payments, returns and voids, oldest first, with what you owed after each
+  line. Print it to check against the supplier's own statement. A purchase paid in
+  full on delivery is not on it, because it never added to what you owed.
 - **Accounting → Payables** ("Who you owe") lists every supplier you owe, grouped by
   how old the debt is.
 - Each purchase's own page shows what has been paid on it and what is still owed.

@@ -2,6 +2,7 @@
     <x-page-header :title="$supplier['name']" :description="$supplier['contactPerson'] ?? $supplier['phone']">
         <x-slot:actions>
             <x-button variant="secondary" size="sm" href="/suppliers">All suppliers</x-button>
+            <x-button variant="secondary" size="sm" href="/suppliers/{{ $supplier['id'] }}/statement">Statement</x-button>
             @can('suppliers.edit')
                 <x-button variant="secondary" size="sm" href="/suppliers/{{ $supplier['id'] }}/edit">Edit</x-button>
             @endcan

@@ -18,6 +18,7 @@ use App\Support\Clock;
 use App\Support\Filters\ListFilters;
 use App\View\Format;
 use Database\Seeders\DemoSeeder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use Tests\Support\Shop;
@@ -236,6 +237,20 @@ it('prints what the customer handed over on a split sale: the MoMo paid, the cas
     signedIn($this->ownerId)->get("/sales/{$sale['saleId']}/receipt")->assertOk()
         ->assertSeeInOrder(["Paid by {$momoName}", '50.00', 'Cash received', '100.00', 'Change', '30.00'])
         ->assertDontSee('70.00');
+});
+
+it("prints a back-dated sale's receipt and invoice with its trading date, not the day it was written", function () {
+    Carbon::setTestNow('2026-08-17 09:00:00');
+    stockRice($this);
+    $customer = Shop::customer($this->actor, 'Adwoa Mensah');
+    // On credit, so it has an invoice as well as a receipt.
+    $sale = Shop::sell($this->actor, [[$this->rice, 1_000]], [['paymentAccountId' => $this->cash, 'amount' => 500]], ['businessDate' => '2026-06-20', 'customerId' => $customer]);
+
+    foreach (['receipt', 'invoice'] as $page) {
+        signedIn($this->ownerId)->get("/sales/{$sale['saleId']}/{$page}")->assertOk()
+            ->assertSee(Format::date('2026-06-20'))->assertDontSee(Format::date('2026-08-17'));
+    }
+    Carbon::setTestNow();
 });
 
 it('keeps "Paid by Cash" when no change was given', function () {

@@ -151,6 +151,17 @@ describe('over the demo shop', function () {
             ->assertSee('Owed by Customers')->assertSee($customer)->assertSee('Trial Balance')->assertSee('/export/report/year-end');
     });
 
+    it("checks the year's trial balance and every entry ever posted on separate lines of the year-end pack", function () {
+        $year = YearEndService::availableFinancialYears()[0];
+        $pack = YearEndService::getYearEndPack($year->startYear);
+        $a = fn (int $v): string => Format::moneyAccounting($v, currencyCode: $pack['shop']['currencyCode']);
+        signedIn($this->ownerId)->get('/reports/year-end?year='.$year->startYear)->assertOk()->assertSeeInOrder([
+            'Checks performed',
+            'Trial balance balances — debits '.$a($pack['trialBalance']['totalDebit']).', credits '.$a($pack['trialBalance']['totalCredit']),
+            'Every entry ever posted balances — gross debits '.$a($pack['integrity']['totalDebit']).', gross credits '.$a($pack['integrity']['totalCredit']),
+        ]);
+    });
+
     it('shows the year-end pack for the chosen year', function () {
         $year = YearEndService::availableFinancialYears()[0];
         $pack = YearEndService::getYearEndPack($year->startYear);

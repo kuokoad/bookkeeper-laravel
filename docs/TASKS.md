@@ -1,11 +1,11 @@
 # Tasks
 
-**Last updated:** 2026-11-05 · Legend: `[ ]` todo · `[~]` in progress · `[x]` done
+**Last updated:** 2026-11-30 · Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 Each "port X" task means: the Laravel test asserts the same shop-owner-visible figures, in minor units, as the old `tests/services/X.test.ts` (or the `tests/domain/` / `tests/app/` / `tests/lib/` / `tests/db/` file named).
 
 ## Blocked
-- [ ] Demo data seeder: needs the sales, purchase and cashbook services (Phases 4–6).
+Nothing blocked. (The demo data seeder was waiting on the sales, purchase and cashbook services; it is done, see Phase 0.)
 
 ## Phase 0: Foundation
 - [x] Create the Laravel project: Laravel 13.40.0 on PHP 8.4.19
@@ -15,9 +15,9 @@ Each "port X" task means: the Laravel test asserts the same shop-owner-visible f
 - [x] 42 tables per [DATA_MODEL.md](DATA_MODEL.md), including self-reference triggers, the audit-log insert-only triggers, `open_start_year` and the `LOWER()` unique indexes
 - [x] Schema tests: each of the 161 CHECKs refuses a bad row by name; triggers; parity with the old tables, CHECKs and unique indexes
 - [x] Core seeder: settings, chart of accounts, sequences (15 prefixes), units, tax components, payment accounts (port of `seedCore`)
-- [ ] Demo data equal to `src/db/seed/demo*.ts` (blocked, see above); demo seeding is already refused in production
+- [x] Demo data equal to `src/db/seed/demo*.ts` (`database/seeders/DemoSeeder.php`); demo seeding is refused in production
 - [x] Port `tests/db/foundation` (schema and seed parts; its numbering tests move to SequenceService in Phase 2)
-- [ ] Port `tests/db/demo-seed` (with the demo seeder), `transaction-behaviour` (Phase 2); `units-migration` is not ported (see Phase 3)
+- [x] Port `tests/db/demo-seed` (`tests/Services/DemoSeedTest`), `transaction-behaviour` (in spirit, as the no-`DB::transaction`-outside-`Tx` rule in `tests/Feature/ArchitectureTest`); `units-migration` is not ported (see Phase 3)
 
 ## Phase 1: Domain
 - [x] Port and pass `money`, `quantity`, `rate` (all 10,001 rates round-trip)
@@ -44,7 +44,8 @@ Each "port X" task means: the Laravel test asserts the same shop-owner-visible f
 - [x] Port `inventory`, `catalog-lookup`, `product-delete`, `units`, `module-filters` (the parts that need sales, purchases, quotations or the stock-valuation report are listed in each file and wait for Phases 4, 5 and 7)
 - [x] Port `batch-gateway`, `batch-integrity`, `batch-reporting`, `stock-integrity-check`, `stock-ledger-dates`, `costing-vs-ledger` (same: purchase/sale-driven cases and batch search wait for their services)
 - [x] Port `product-import` and `product-replace-unit`; `tests/lib/spreadsheet` (CSV and XLSX, zlib only)
-- [ ] `tests/app/product-import-action`, `product-replace-action`, `product-replace-guards`: they test the screen actions and their permission guards, so they wait for the screens (and the Phase 8 route-guard test)
+- [x] `tests/app/product-import-action`, `product-replace-action`: the import preview, import and template download, and the replace at the same stock value, in `tests/Feature/Products/ProductScreensTest`; import refused without the right there, page guards in `RouteGuardTest`
+- [x] `product-replace-guards`: a user missing any one of `products.edit`, `products.create` or `inventory.create` is refused the replace and the product is left as it was (`ProductScreensTest`; fails with the guard removed)
 - [x] Carton locks and stale-size refusal at the service (port of the write-off part of `tests/app/carton-size-actions`); the till, delivery and quote screen parts wait for Phases 4 and 5
 - [x] Adjustment by unit cost or total value (`App\Support\CostFields`, port of `tests/app/adjustment-cost-fields`); `tests/ui/adjustment-form` waits for the screen
 - [x] Reconcile: `(Q, V)` per product + full replay (Phase 2 reconcile; `tests/Processes/ImportTest` now also runs the inventory service checks on the imported shop)
@@ -60,7 +61,8 @@ Each "port X" task means: the Laravel test asserts the same shop-owner-visible f
 - [x] Port `quotations`, `tests/app/quotation-convert-date` (service part)
 - [x] Un-defer the sale, customer, return and quote parts of `units`, `product-delete`, `product-replace-unit`, `module-filters`, the sale part of `period-lock`, and the sale and customer-payment parts of `audit-summary-money` (purchase parts wait for Phase 5, reports for Phase 7)
 - [x] Concurrency (`tests/Processes/SaleConcurrencyTest.php`): four tills sell the last unit at once, five times over: one sale each, the rest refused, stock 0 and value 0, receipts gap-free; the same cart from four tills at once: one sale, one movement, one entry, the same receipt for all. Each test was run once with its lock removed and failed
-- [ ] Receipt, invoice and statement pages (port `tests/app/print`, `document-figures`): wait for the screens
+- [x] Receipt, invoice and statement pages: built, and rendered and checked in `tests/Feature/Sales/SalesScreensTest` (change given, split payments, credit invoice) and `tests/Feature/Customers/CustomersScreensTest` (statement, as-at date); the service half of `document-figures` is `tests/Services/DocumentFiguresTest`
+- [x] The screen half of `document-figures`: a back-dated sale's receipt and invoice print its trading date, not the day it was written (`SalesScreensTest`; fails when they print the written day), and the year-end pack checks the year's trial balance and every entry ever posted on separate lines (`ReportScreensTest`)
 - [x] Reconcile: receivables per customer (ledger, since Phase 2); `ImportTest` also checks that the imported shop's open invoices add up to each customer's ledger balance through the new services
 
 ## Phase 5: Purchases

@@ -116,6 +116,25 @@ it('replaces a product in new units at the same stock value', function () {
         ->and(CatalogService::getProduct($this->rice)['isActive'])->toBeFalse();
 });
 
+it('refuses a replace from somebody missing any one of the rights it needs, and leaves the product as it was', function (array $permissions) {
+    UnitsService::createUnit(['symbol' => 'kg', 'name' => 'Kilograms', 'decimalPlaces' => 3], $this->actor);
+    $user = User::query()->findOrFail(staff($permissions));
+
+    Livewire::actingAs($user)->test(Replace::class, ['id' => (string) $this->rice])
+        ->set('unit', 'kg')->set('newQty', '50')->call('save')->assertForbidden();
+    $rice = CatalogService::getProduct($this->rice);
+    expect([$rice['isActive'], $rice['qtyOnHand'], $rice['stockValue']])->toBe([true, 10_000, 50_000])
+        ->and(CatalogService::countProducts(['search' => 'Rice', 'includeInactive' => true]))->toBe(1);
+})->with(function () {
+    $all = ['canView' => true, 'canCreate' => true, 'canEdit' => true, 'canVoid' => false];
+
+    return [
+        'no products edit' => [['products' => [...$all, 'canEdit' => false], 'inventory' => $all]],
+        'no products create' => [['products' => [...$all, 'canCreate' => false], 'inventory' => $all]],
+        'no inventory create' => [['products' => $all, 'inventory' => [...$all, 'canCreate' => false]]],
+    ];
+});
+
 it('adds a category and shows the list', function () {
     signedIn(staff(['products' => viewOnly()]))->get('/products/categories')->assertOk()->assertSee('Drinks')->assertDontSee('Add category');
     Livewire::actingAs($this->owner)->test(Categories::class)

@@ -81,6 +81,24 @@ the least likely of the four.
 If the shop has no terminal, an owner can download a verified copy from
 **Settings → Health & backup**. Same file, same verification.
 
+### An off-site copy every night, by itself
+
+Set `NUNA_BACKUP_OFFSITE_DIR` (the installer's `-OffsiteDir`) to a folder off this
+computer's disk: a USB drive that stays plugged in, or a Google Drive or OneDrive folder
+that syncs to the internet. Every `nuna:backup`, the nightly one included, then copies
+the verified file there, checks the copy is byte for byte the same, and keeps the newest
+14 there as well.
+
+A copy that fails (the drive is unplugged, the folder is gone) does not fail the backup:
+the backup is still good, and an update must not be blocked by a missing USB drive. The
+command says **OFF-SITE COPY FAILED**, and **Settings → Health & backup** warns
+"Backups are copied off this computer" until a copy succeeds.
+
+The nightly backup runs as Windows' SYSTEM account. It cannot see a network drive mapped
+to a letter, or Google Drive's streamed `G:` drive. Use a real folder: Google Drive set to
+**Mirror files**, OneDrive, or a USB drive. The copies are not encrypted, so keep that
+folder or account private.
+
 ## Before anything risky
 
 Take one before:
@@ -177,6 +195,11 @@ lost: the books are as they were before you ran it. Fix the cause the message na
 
 **I restored and the books do not balance.** Restore the `...-before-restore.sql.gz`
 file to get back to where you were, then investigate before trying again.
+
+**Health says "Backups are copied off this computer" is a warning.** The newest backup
+did not reach the off-site folder. Plug the drive back in, or check the folder still
+exists and the Drive app is signed in, then run `php artisan nuna:backup`. It should end
+with "Copied off-site".
 
 **Backups are filling the disk.** `php artisan nuna:backup` keeps the newest 14. Use
 `--keep=30` for more.

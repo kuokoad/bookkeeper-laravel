@@ -127,8 +127,8 @@ Nothing blocked. (The demo data seeder was waiting on the sales, purchase and ca
 - [x] Supplier opening debt can be posted on the supplier page, settled oldest first and aged as of a trading date, including payments voided later.
 
 ## Backlog
-- [ ] HTTPS on the LAN
-- [ ] Off-site backup copy
+- [~] HTTPS on the LAN: planned in [HTTPS-PLAN.md](HTTPS-PLAN.md) (private CA made by the installer); three owner decisions open before building
+- [x] Off-site backup copy: `NUNA_BACKUP_OFFSITE_DIR` (installer `-OffsiteDir`): each verified backup is copied there byte for byte and the newest 14 kept; a failed copy is a warning, never a failed backup (so it cannot block an update), and preflight's "Backups are copied off this computer" warns until the newest backup is there (`tests/Services/OffsiteBackupTest`, `tests/Processes/BackupRestoreTest`, `PowerShellScriptsTest`)
 - [x] Receivables and payables CSVs (`/export/report/receivables`, `/payables`) need `accounts` view as well as `reports` view, matching their screens (owner decision 2026-11-07; README difference table; `tests/Feature/ExportsTest`)
 - [x] Owner edits a saved stock adjustment, expense, income, purchase or sale in place (PLAN D34): reversed on its own day and re-posted under the same number, reason required, edit history from the audit log; `tests/Services/DocumentEditTest`, `tests/Feature/DocumentEditScreensTest`; Playwright click-through of the four edit screens on demo data, screenshots in `screenshots/edit/`
 - [x] A customer return may settle an unpaid invoice from the customer's credit: what is not refunded in cash goes on their account (`ReturnsService::createCustomerReturn`, `creditApplied`) and reduces what they owe, with no separate allocation step. Kept as the old app's rule (owner decision 2026-11-10, from the 2026-11-10 audit); not a bug to fix

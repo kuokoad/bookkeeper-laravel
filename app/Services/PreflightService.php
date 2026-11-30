@@ -156,6 +156,8 @@ final class PreflightService
 
         $backup = BackupStatusService::get(Clock::now());
         $add('A backup has been taken', $backup['state'] === 'never' ? 'warn' : 'pass', BackupStatusService::describe($backup));
+        $offsite = BackupStatusService::offsite();
+        $add('Backups are copied off this computer', in_array($offsite['state'], ['current', 'nothing'], true) ? 'pass' : 'warn', $offsite['detail']);
 
         return $checks;
     }

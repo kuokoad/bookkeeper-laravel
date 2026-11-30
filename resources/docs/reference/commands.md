@@ -43,7 +43,7 @@ in the app's folder.
 
 | Command | What it does |
 |---|---|
-| `php artisan nuna:backup` | Backs the database up with `mysqldump`, restores it into a scratch database and checks it before it counts. Keeps the newest 14; `--keep=30` and `--dir=E:\backups` change that. |
+| `php artisan nuna:backup` | Backs the database up with `mysqldump`, restores it into a scratch database and checks it before it counts. Keeps the newest 14; `--keep=30` and `--dir=E:\backups` change that. With `NUNA_BACKUP_OFFSITE_DIR` set, it also copies the verified file there and keeps the newest 14 there; a failed copy is a warning, not a failed backup. |
 | `php artisan nuna:restore <file> --force` | Replaces the database with a verified backup. First it saves what it replaces as a `...-before-restore.sql.gz` copy, checked to be complete but not for soundness (those books may be the broken thing), and only when the database had tables. On Windows it refuses while the web server service is running: stop it first (`Stop-Service <service>`). |
 | `php artisan nuna:preflight` | Checks this install is ready for real trading: configuration, migrations, books, stock, owners and demo data. Run it when the numbers look wrong. |
 | `php artisan nuna:benchmark` | Times every report at a year of trading, on a throwaway database whose name starts with `nunabooks_bench`. |

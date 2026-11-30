@@ -49,6 +49,34 @@ final class BackupStatusService
         return ['lastTakenAt' => $lastTakenAt, 'daysSince' => $daysSince, 'entriesSince' => $entriesSince, 'state' => $state];
     }
 
+    /**
+     * Whether the newest backup in the backups folder is also in the
+     * off-site folder. Read from the two folders, nothing stored: a copy
+     * that failed last night shows here until one succeeds.
+     *
+     * @return array{state: 'off'|'nothing'|'behind'|'current', detail: string}
+     */
+    public static function offsite(?string $directory = null, ?string $localDirectory = null): array
+    {
+        $directory ??= config('nuna.backup.offsite_dir');
+        $localDirectory ??= (string) config('nuna.backup.dir');
+        if (! is_string($directory) || $directory === '') {
+            return ['state' => 'off', 'detail' => 'No off-site folder is set, so every backup is on this computer only. Set NUNA_BACKUP_OFFSITE_DIR to a USB drive or a synced folder (see the install guide).'];
+        }
+        $local = BackupService::existingBackups($localDirectory);
+        if ($local === []) {
+            return ['state' => 'nothing', 'detail' => "No backup to copy yet. Each one will also be copied to {$directory}."];
+        }
+        $newest = end($local);
+        $there = BackupService::existingBackups($directory);
+        if (in_array($newest, $there, true)) {
+            return ['state' => 'current', 'detail' => "The newest backup is also in {$directory}."];
+        }
+        $last = $there === [] ? 'nothing there yet' : 'the newest there is '.end($there);
+
+        return ['state' => 'behind', 'detail' => "The newest backup, {$newest}, is not in {$directory} ({$last}). Is the drive plugged in and the folder still there? The next backup tries again."];
+    }
+
     /** One line a person can act on, for the dashboard and the Health screen. */
     public static function describe(array $status): string
     {

@@ -30,6 +30,11 @@
 
 .PARAMETER Firewall
     Allow other PCs on the PRIVATE network to reach the app (a second till).
+
+.PARAMETER OffsiteDir
+    A folder off this PC's disk (a USB drive, or a Google Drive or OneDrive
+    folder that syncs to the internet). Every verified backup is copied there
+    too. Given once, it is kept on later runs; -OffsiteDir "" turns it off.
 #>
 
 param(
@@ -44,6 +49,7 @@ param(
     [int]$Port = 80,
     [string]$MysqlService = "NunaBooksMySQL",
     [string]$ApacheService = "NunaBooksApache",
+    [string]$OffsiteDir,
     [switch]$Firewall
 )
 
@@ -255,6 +261,14 @@ Set-EnvValue $envFile "NUNA_MYSQL_BIN" (Join-Path $MysqlDir "bin")
 # the logo, the Dashboard link and the error pages link to APP_URL.
 $appUrl = if ($Port -eq 80) { "http://$HostName" } else { "http://${HostName}:$Port" }
 Set-EnvValue $envFile "APP_URL" $appUrl
+# Only when given, so a re-run without it keeps the folder already set. The backup task runs as
+# SYSTEM, which sees neither mapped network drives nor Google Drive's streamed G: drive.
+if ($PSBoundParameters.ContainsKey("OffsiteDir")) {
+    if ($OffsiteDir -match '^[A-Za-z]:' -and -not (Test-Path -LiteralPath $OffsiteDir.Substring(0, 2))) {
+        throw "-OffsiteDir $OffsiteDir is on drive $($OffsiteDir.Substring(0, 2)), which is not there. Plug the drive in, or give a folder this PC can always reach."
+    }
+    Set-EnvValue $envFile "NUNA_BACKUP_OFFSITE_DIR" $OffsiteDir
+}
 
 # --- 4. The app: packages, key, backup, migrations, caches ----------------------------
 

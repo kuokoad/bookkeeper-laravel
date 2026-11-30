@@ -76,6 +76,16 @@ it('install.ps1 registers a daily backup task the way it registers the update ta
         ->and($register)->toContain('-Force');
 });
 
+it('install.ps1 sets the off-site backup folder only when -OffsiteDir is given, before the config is cached', function () {
+    $script = (string) file_get_contents(dirname(__DIR__, 2).'/scripts/install.ps1');
+    $set = strpos($script, 'Set-EnvValue $envFile "NUNA_BACKUP_OFFSITE_DIR" $OffsiteDir');
+
+    expect($script)->toContain('[string]$OffsiteDir,')
+        ->and($script)->toContain('if ($PSBoundParameters.ContainsKey("OffsiteDir")) {')
+        ->and($set)->toBeInt()
+        ->and($set)->toBeLessThan(strpos($script, '"config:cache"'));
+});
+
 it('install.ps1 skips the backup before migrating only on a positive no-owner answer, and backs up on anything else', function () {
     $script = (string) file_get_contents(dirname(__DIR__, 2).'/scripts/install.ps1');
     $backup = strpos($script, '"nuna:backup")');

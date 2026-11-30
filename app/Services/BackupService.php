@@ -195,6 +195,53 @@ final class BackupService
         return ['entries' => $entries, 'safetyBackup' => $safety];
     }
 
+    /**
+     * Copies a verified backup to the off-site folder, proves the copy is
+     * byte for byte the same, then keeps the newest `keep` there. Written
+     * under a temporary name and renamed, so a sync client never uploads
+     * half a file and a failed copy never looks like a backup.
+     *
+     * @return array{path: string, removed: list<string>}
+     */
+    public static function copyOffsite(string $backup, string $directory, ?int $keep = null, ?string $localDirectory = null): array
+    {
+        $keep ??= (int) config('nuna.backup.keep', 14);
+        $localDirectory ??= dirname($backup);
+        if (! is_dir($directory) && ! @mkdir($directory, 0775, true) && ! is_dir($directory)) {
+            throw new RuntimeException("Could not open or create the off-site folder {$directory}. Is the drive plugged in, or the folder still there?");
+        }
+        if (realpath($directory) === realpath($localDirectory)) {
+            throw new RuntimeException("The off-site folder {$directory} is the backups folder itself, so it is not a second copy. Set NUNA_BACKUP_OFFSITE_DIR to a folder on another drive or a synced folder.");
+        }
+
+        $target = $directory.DIRECTORY_SEPARATOR.basename($backup);
+        $partial = $target.'.partial';
+        try {
+            if (! @copy($backup, $partial)) {
+                throw new RuntimeException("Could not write to the off-site folder {$directory}. Is it full, or read-only?");
+            }
+            if (hash_file('sha256', $partial) !== hash_file('sha256', $backup)) {
+                throw new RuntimeException("The copy in {$directory} does not match the backup, so it was discarded.");
+            }
+            if (! @rename($partial, $target)) {
+                throw new RuntimeException("Could not finish the copy in {$directory}.");
+            }
+        } finally {
+            if (file_exists($partial)) {
+                @unlink($partial);
+            }
+        }
+
+        $all = self::existingBackups($directory);
+        $removed = [];
+        foreach (array_slice($all, 0, max(0, count($all) - $keep)) as $name) {
+            @unlink($directory.DIRECTORY_SEPARATOR.$name);
+            $removed[] = $name;
+        }
+
+        return ['path' => $target, 'removed' => $removed];
+    }
+
     /** Oldest first: the names sort by time as plain text. */
     public static function existingBackups(string $directory): array
     {

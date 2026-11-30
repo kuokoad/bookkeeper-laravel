@@ -304,6 +304,34 @@ it('refuses a backup file that is not a usable database, and one whose books do 
         ->and(DB::connection('source')->table('journal_entries')->count())->toBeGreaterThan(0);
 });
 
+it('copies the verified backup off-site, and a failed copy keeps the backup and says so', function () {
+    $offsite = $this->dir.'-offsite';
+    $backup = fn (string $to): ProcessResult => Process::env(['DB_DATABASE' => BACKUP_SOURCE, 'APP_ENV' => 'testing', 'NUNA_BACKUP_OFFSITE_DIR' => $to])
+        ->path(base_path())->timeout(600)->run([PHP_BINARY, 'artisan', 'nuna:backup', "--dir={$this->dir}"]);
+    try {
+        $run = $backup($offsite);
+        expect($run->successful())->toBeTrue($run->output())->and($run->output())->toContain('Copied off-site');
+        $name = BackupService::existingBackups($this->dir)[0];
+        expect(BackupService::existingBackups($offsite))->toBe([$name])
+            ->and(hash_file('sha256', $offsite.DIRECTORY_SEPARATOR.$name))->toBe(hash_file('sha256', $this->dir.DIRECTORY_SEPARATOR.$name));
+
+        // A file where the folder should be, as an unplugged drive: the backup still counts, so an update is not blocked.
+        $blocked = $this->dir.'-blocked';
+        file_put_contents($blocked, 'not a folder');
+        sleep(1); // the next backup's name is stamped to the second
+        $failed = $backup($blocked.DIRECTORY_SEPARATOR.'NunaBooks');
+        unlink($blocked);
+        expect($failed->successful())->toBeTrue($failed->output())
+            ->and($failed->output())->toContain('OFF-SITE COPY FAILED')->toContain('only on this computer')
+            ->and(BackupService::existingBackups($this->dir))->toHaveCount(2);
+    } finally {
+        foreach (glob($offsite.DIRECTORY_SEPARATOR.'*') ?: [] as $file) {
+            unlink($file);
+        }
+        @rmdir($offsite);
+    }
+});
+
 it('keeps the newest backups and removes the rest, leaving other files alone', function () {
     foreach (['2026-01-01T00-00-00', '2026-01-02T00-00-00', '2026-01-03T00-00-00'] as $old) {
         file_put_contents($this->dir.DIRECTORY_SEPARATOR.BackupService::FILE_PREFIX.$old.BackupService::FILE_SUFFIX, 'old');

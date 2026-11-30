@@ -47,6 +47,9 @@ return [
     'backup' => [
         'dir' => env('NUNA_BACKUP_DIR', storage_path('backups')),
         'keep' => (int) env('NUNA_BACKUP_KEEP', 14),
+        // Optional second folder off this PC's disk (a USB drive, a synced Google Drive or OneDrive
+        // folder): nuna:backup copies each verified backup there and keeps the newest `keep`.
+        'offsite_dir' => env('NUNA_BACKUP_OFFSITE_DIR'),
         // Optional dump-only MySQL user for mysqldump (the installer creates one).
         'db_username' => env('NUNA_BACKUP_DB_USERNAME'),
         'db_password' => env('NUNA_BACKUP_DB_PASSWORD', ''),

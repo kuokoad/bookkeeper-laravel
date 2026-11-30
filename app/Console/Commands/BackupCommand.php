@@ -42,7 +42,24 @@ final class BackupCommand extends Command
         if ($result['removed'] !== []) {
             $this->line('  Removed '.count($result['removed']).' older backup(s).');
         }
-        $this->line('Copy this file off the machine: a backup on the same computer does not survive it being stolen, dropped or its disk failing.');
+        $offsite = config('nuna.backup.offsite_dir');
+        if (! is_string($offsite) || $offsite === '') {
+            $this->line('Copy this file off the machine: a backup on the same computer does not survive it being stolen, dropped or its disk failing.');
+
+            return self::SUCCESS;
+        }
+        // The backup itself is good, so this stays a success: the updater stops on a failed backup,
+        // and an unplugged USB drive must not block an update. The Health screen shows the gap.
+        try {
+            $copy = BackupService::copyOffsite($result['path'], $offsite, $keep === null ? null : (int) $keep);
+            $this->info("Copied off-site: {$copy['path']}");
+            if ($copy['removed'] !== []) {
+                $this->line('  Removed '.count($copy['removed']).' older off-site copy(ies).');
+            }
+        } catch (Throwable $e) {
+            $this->warn('OFF-SITE COPY FAILED: '.$e->getMessage());
+            $this->warn('The backup above is good, but it is only on this computer.');
+        }
 
         return self::SUCCESS;
     }

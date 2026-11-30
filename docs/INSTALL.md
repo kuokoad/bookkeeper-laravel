@@ -186,6 +186,24 @@ It should finish by saying the backup was saved and checked.
 
 After this, NunaBooks backs itself up **every evening at 21:00** for as long as the PC is on. If the PC was off at 21:00, the backup runs the next time it starts.
 
+### Copy each backup off this PC (recommended)
+
+Those backups sit on the same disk as the books, so they're lost if the PC is stolen or its disk fails. Give NunaBooks a second folder and it copies every checked backup there too, keeping the newest 14. Pick one:
+
+- **Google Drive or OneDrive (best: the copy leaves the shop).** Install Google Drive for desktop or OneDrive and sign in. For Google Drive, open its settings and set **My Drive syncing** to **Mirror files**, so the folder is a real folder such as `C:\Users\<you>\My Drive`. The streamed `G:` drive doesn't work, because the backup runs as Windows' SYSTEM account, which can't see it. Then use a folder inside it, for example `C:\Users\<you>\My Drive\NunaBooks backups`.
+- **A USB drive that stays plugged in.** For example `E:\NunaBooks backups`. Keep it plugged in, and keep its drive letter the same.
+- A network drive mapped to a letter doesn't work for the same SYSTEM reason.
+
+Then run the installer again (step 5's command) with `-OffsiteDir` added, for example:
+
+```powershell
+.\scripts\install.ps1 -Firewall -PhpDir $p -MysqlDir $m -ApacheDir $a -OffsiteDir "C:\Users\<you>\My Drive\NunaBooks backups"
+```
+
+Take a backup (`& $php artisan nuna:backup`). It should end with **Copied off-site:** and the file's new path. The Health page's checklist now shows **Backups are copied off this computer**. If a copy ever fails (the USB drive was unplugged, say), that line turns into a warning, and the backup itself is still good. To stop copying, run the installer with `-OffsiteDir ""`.
+
+These copies aren't encrypted. Anyone who can open that folder or Drive account can read the shop's records, so keep it private.
+
 ## Step 8. Set up the second till (only if you used `-Firewall`)
 
 On the other PC, open a browser and go to:
@@ -233,7 +251,7 @@ Do this **straight after step 5, instead of steps 6 and 7**. The old records bri
 
 - **Opening it:** double-click **NunaBooks** on the desktop. It starts by itself when Windows starts. There's nothing to switch on.
 - **Updates:** the owner signs in, opens the **Health** page and presses **Update now**. It backs up first and puts everything back if the update fails.
-- **Backups:** automatic every evening. The owner can also take one from the Health page whenever they like, or download it from there onto a USB stick. To copy the whole backups folder (`C:\NunaBooks\app\storage\backups`) instead, sign in to Windows as an administrator: other Windows accounts can't open it. When File Explorer says you don't have permission, click **Continue**.
+- **Backups:** automatic every evening, and copied off this PC too if you set that up (step 7). The owner can also take one from the Health page whenever they like, or download it from there onto a USB stick. To copy the whole backups folder (`C:\NunaBooks\app\storage\backups`) instead, sign in to Windows as an administrator: other Windows accounts can't open it. When File Explorer says you don't have permission, click **Continue**.
 
 ## Restoring from a backup
 

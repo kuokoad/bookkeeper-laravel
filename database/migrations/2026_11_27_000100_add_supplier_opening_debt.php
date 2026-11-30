@@ -32,6 +32,9 @@ return new class extends Migration
         }
 
         Schema::table('supplier_payments', fn (Blueprint $table) => $table->dropColumn('opening_paid_minor'));
-        Schema::table('suppliers', fn (Blueprint $table) => $table->dropConstrainedForeignId('opening_entry_id'));
+        // 2026_11_30_000100 drops this column; its own down() puts it back first on a normal rollback.
+        if (Schema::hasColumn('suppliers', 'opening_entry_id')) {
+            Schema::table('suppliers', fn (Blueprint $table) => $table->dropConstrainedForeignId('opening_entry_id'));
+        }
     }
 };

@@ -18,6 +18,7 @@ use App\Services\Reporting\OperationsService;
 use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Schema;
 
 require_once __DIR__.'/run.php';
 
@@ -116,9 +117,12 @@ it('backs up, restores into an empty database, and every figure and every table 
 });
 
 it('brings an older backup up to date after restoring it, so the till can still sell', function () {
-    // A backup taken before the newest update: its tables lack what today's code writes.
-    $rolledBack = nuna(BACKUP_SOURCE, 'migrate:rollback', '--step=1', '--force');
-    expect($rolledBack->successful())->toBeTrue($rolledBack->errorOutput().$rolledBack->output());
+    // A backup taken before supplier opening debt: rolls back the column drop, then the opening-debt
+    // migration, so both down() methods run and the tables lack what today's code writes.
+    $rolledBack = nuna(BACKUP_SOURCE, 'migrate:rollback', '--step=2', '--force');
+    expect($rolledBack->successful())->toBeTrue($rolledBack->errorOutput().$rolledBack->output())
+        ->and(Schema::connection('source')->hasColumn('supplier_payments', 'opening_paid_minor'))->toBeFalse()
+        ->and(Schema::connection('source')->hasColumn('suppliers', 'opening_entry_id'))->toBeFalse();
     expect(nuna(BACKUP_SOURCE, 'nuna:backup', "--dir={$this->dir}")->successful())->toBeTrue();
     [$file] = BackupService::existingBackups($this->dir);
 
@@ -126,7 +130,9 @@ it('brings an older backup up to date after restoring it, so the till can still 
     expect($restore->successful())->toBeTrue($restore->errorOutput().$restore->output())
         ->and($restore->output())->toContain('brought the restored tables up to date');
     $pending = nuna(BACKUP_TARGET, 'migrate:status', '--pending');
-    expect($pending->output())->not->toContain('Pending');
+    expect($pending->output())->not->toContain('Pending')
+        ->and(Schema::connection('target')->hasColumn('supplier_payments', 'opening_paid_minor'))->toBeTrue()
+        ->and(Schema::connection('target')->hasColumn('suppliers', 'opening_entry_id'))->toBeFalse();
 });
 
 it('refuses without --force, changing nothing', function () {

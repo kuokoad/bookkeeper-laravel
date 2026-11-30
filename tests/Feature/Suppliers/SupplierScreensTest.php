@@ -176,8 +176,10 @@ it('refuses to roll back the opening debt migration while a debt is recorded', f
     $migration = require database_path('migrations/2026_11_27_000100_add_supplier_opening_debt.php');
 
     expect(fn () => $migration->down())->toThrow(RuntimeException::class, 'opening debts are recorded');
-    expect(Schema::hasColumn('suppliers', 'opening_entry_id'))->toBeTrue()
+    // The link column is gone (2026_11_30_000100): the journal entry alone records the debt.
+    expect(Schema::hasColumn('suppliers', 'opening_entry_id'))->toBeFalse()
         ->and(Schema::hasColumn('supplier_payments', 'opening_paid_minor'))->toBeTrue()
+        ->and(SupplierService::openingDebts($this->other))->toHaveCount(1)
         ->and(SupplierService::getSupplierBalance($this->other))->toBe(100_000);
 });
 

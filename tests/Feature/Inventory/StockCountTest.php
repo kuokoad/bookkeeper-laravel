@@ -242,3 +242,33 @@ it('asks for a value when an item counted as extra sells out before the count is
 it('keeps Enter in a count box from posting the form', function () {
     ($this->screen)()->assertSeeHtml('x-on:keydown.enter=');
 });
+
+// protects: a full count lists every stock-tracked product, however big the catalogue, and nothing that holds no stock.
+// fails_when: the list stops at the first 500 products by name, so services sorted ahead of them push stock items off the count.
+// no_claim: the products are written straight to the table; how they are created is covered elsewhere.
+it('lists every stock-tracked product past the first 500, and leaves out services and empty archived ones', function () {
+    $now = now();
+    $rows = [];
+    foreach (range(1, 520) as $n) {
+        $rows[] = ['name' => sprintf('Aa service %03d', $n), 'unit' => 'pcs', 'track_inventory' => false, 'is_active' => true, 'created_at' => $now, 'updated_at' => $now];
+    }
+    foreach (range(1, 510) as $n) {
+        $rows[] = ['name' => sprintf('Zz item %03d', $n), 'unit' => 'pcs', 'track_inventory' => true, 'is_active' => true, 'created_at' => $now, 'updated_at' => $now];
+    }
+    $rows[] = ['name' => 'Aa archived and empty', 'unit' => 'pcs', 'track_inventory' => true, 'is_active' => false, 'created_at' => $now, 'updated_at' => $now];
+    foreach (array_chunk($rows, 200) as $chunk) {
+        DB::table('products')->insert($chunk);
+    }
+    $stranded = Shop::product($this->actor, 'Zz archived with stock');
+    Shop::openingStock($this->actor, $stranded, 2_000, 200);
+    DB::table('products')->where('id', $stranded)->update(['is_active' => false]);
+
+    $names = array_column(Count::products(), 'name');
+    expect($names)->toHaveCount(512) // the 510, the milk, and the archived one still holding stock
+        ->toContain('Zz item 510', 'Milk tin', 'Zz archived with stock')
+        ->not->toContain('Aa service 001', 'Aa archived and empty');
+
+    ($this->screen)()->set("rows.{$stranded}.loose", '1')->call('save')->assertHasNoErrors();
+    expect((int) Shop::productRow($stranded)->qty_on_hand_milli)->toBe(1_000);
+    signedIn($this->ownerId)->get('/inventory/count/sheet')->assertOk()->assertSee('Zz item 510');
+});

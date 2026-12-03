@@ -514,31 +514,41 @@ final class CatalogService
         return DB::table('products')->leftJoin('categories', 'categories.id', '=', 'products.category_id');
     }
 
-    /** @return list<array> ProductListItem rows */
-    /**
-     * Every product whose stock can be adjusted or counted: active stock-tracked ones, then archived ones
-     * that still hold stock, so that stock can be taken off.
-     *
-     * @return list<array>
-     */
-    public static function stockTrackedProducts(): array
+    /** The columns a ProductListItem is built from. */
+    private static function productSelect(): Builder
     {
-        // shortcut: the first 500 active products, listProducts' ceiling; a picker with search would lift it.
-        $stranded = array_filter(self::listProducts(['limit' => 500, 'productStatus' => 'archived']), fn (array $p): bool => $p['qtyOnHand'] > 0);
-
-        return array_values(array_filter([...self::listProducts(['limit' => 500]), ...$stranded], fn (array $p): bool => $p['trackInventory']));
-    }
-
-    public static function listProducts(array $query = []): array
-    {
-        $fallbackMin = self::getLowStockThreshold();
-        $q = self::productBase()->select([
+        return self::productBase()->select([
             'products.id', 'products.name', 'products.sku', 'products.barcode', 'products.category_id',
             'categories.name as category_name', 'products.unit', 'products.alt_unit', 'products.alt_factor_milli',
             'products.alt_cost_price_minor', 'products.alt_selling_price_minor', 'products.cost_price_minor',
             'products.selling_price_minor', 'products.qty_on_hand_milli', 'products.stock_value_minor',
             'products.min_stock_milli', 'products.warn_days', 'products.track_inventory', 'products.is_active',
         ]);
+    }
+
+    /**
+     * Every product whose stock can be adjusted or counted, uncapped, as a full stock count must be:
+     * active stock-tracked ones by name, then archived ones that still hold stock, so that stock can be taken off.
+     *
+     * @return list<array> ProductListItem rows
+     */
+    public static function stockTrackedProducts(): array
+    {
+        $fallbackMin = self::getLowStockThreshold();
+        $q = self::productSelect()
+            ->where('products.track_inventory', true)
+            ->where(fn (Builder $w) => $w->where('products.is_active', true)->orWhere('products.qty_on_hand_milli', '>', 0))
+            ->orderByDesc('products.is_active');
+        self::applyProductOrder($q, []);
+
+        return $q->get()->map(fn (object $row): array => self::productItem($row, $fallbackMin))->all();
+    }
+
+    /** @return list<array> ProductListItem rows */
+    public static function listProducts(array $query = []): array
+    {
+        $fallbackMin = self::getLowStockThreshold();
+        $q = self::productSelect();
         self::applyProductConditions($q, $query);
         self::applyProductOrder($q, $query);
 

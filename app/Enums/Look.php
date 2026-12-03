@@ -6,7 +6,7 @@ namespace App\Enums;
 
 /**
  * The shop-wide look. Labels are the old lib/look.ts LOOK_LABELS; Jinu
- * (DESIGN-jinu.md), Quikbooks, Mamut, Modern and Fable 5 are new here, so imported shops never carry them.
+ * (DESIGN-jinu.md, git show 7fefeb3:DESIGN-jinu.md), Quikbooks, Mamut, Modern and Fable 5 are new here, so imported shops never carry them.
  *
  * The database enforces these values with a CHECK built from this enum.
  */

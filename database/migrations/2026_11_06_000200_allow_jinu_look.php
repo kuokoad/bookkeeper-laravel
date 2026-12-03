@@ -8,7 +8,7 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 
 /**
- * The Jinu look (DESIGN-jinu.md): business_settings.look's CHECK is built
+ * The Jinu look (DESIGN-jinu.md, git show 7fefeb3:DESIGN-jinu.md): business_settings.look's CHECK is built
  * from the Look enum, so a new case needs the constraint rebuilt. New here:
  * the old app had no Jinu, so imported shops never carry it.
  */

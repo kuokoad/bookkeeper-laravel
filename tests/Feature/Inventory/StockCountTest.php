@@ -110,18 +110,55 @@ it('adds 2 cartons of 24 and 5 loose to 53, and refuses cartons for a product wi
     expect((int) Shop::productRow($evap)->qty_on_hand_milli)->toBe(53_000);
 });
 
-// protects: sales during the count do not distort it; the difference is against the books when the count started.
-// fails_when: the difference is taken against the books at save time, double-counting the sales.
+// protects: a sale made after the screen opened but before the shelf was counted is not taken off a second time.
+// fails_when: the books are frozen when the screen opens, so the 3 sold are posted again as a shortage.
 // no_claim: the sale here is a stock-out adjustment standing in for a till sale; both move stock the same way.
-it('takes the difference against the books when the count started, not when it was saved', function () {
-    $screen = ($this->screen)(); // books 21 now
-    Shop::stockOut($this->actor, $this->milk, 3_000); // 3 leave the shelf while counting: 18
+it('takes the books for a product when its count is typed, so a sale before that is not counted twice', function () {
+    $screen = ($this->screen)(); // books 21 when the screen opens
+    Shop::stockOut($this->actor, $this->milk, 3_000); // 3 sold before this shelf is counted: 18 on the shelf and in the books
 
-    $screen->set("rows.{$this->milk}.loose", '15')->call('save')->assertHasNoErrors();
+    $screen->set("rows.{$this->milk}.loose", '18')->call('save')->assertHasNoErrors()
+        ->assertSee('The count matches the books. Nothing to post.');
+
+    expect(($this->adjustments)())->toBe(0)
+        ->and((int) Shop::productRow($this->milk)->qty_on_hand_milli)->toBe(18_000);
+});
+
+// protects: a sale made after a shelf was counted and typed, but before posting, does not distort that row.
+// fails_when: the difference is taken against the books at save time, writing the sale off a second time.
+// no_claim: the sale here is a stock-out adjustment standing in for a till sale.
+it('keeps the books as they were when the row was typed, so a sale before posting is not counted twice', function () {
+    $screen = ($this->screen)()->set("rows.{$this->milk}.loose", '15'); // books 21 when typed: 6 short
+    Shop::stockOut($this->actor, $this->milk, 3_000); // 3 sold before posting: books 18, shelf 12
+
+    $screen->call('save')->assertHasNoErrors();
 
     $line = DB::table('stock_adjustment_items')->join('stock_adjustments', 'stock_adjustments.id', '=', 'stock_adjustment_items.adjustment_id')
         ->where('stock_adjustments.reason', 'COUNT_CORRECTION')->sole();
     expect((int) $line->qty_milli)->toBe(6_000)
+        ->and((int) Shop::productRow($this->milk)->qty_on_hand_milli)->toBe(12_000);
+});
+
+// protects: clearing a row and typing it again takes the books afresh, as a new count of that shelf.
+// fails_when: the first figure sticks, so a sale between the two counts is written off again.
+// no_claim: none beyond protects.
+it('takes the books again when a row is cleared and counted again', function () {
+    $screen = ($this->screen)()->set("rows.{$this->milk}.loose", '20')->set("rows.{$this->milk}.loose", '');
+    Shop::stockOut($this->actor, $this->milk, 3_000); // books 18
+
+    $screen->set("rows.{$this->milk}.loose", '18')->call('save')->assertHasNoErrors();
+    expect(($this->adjustments)())->toBe(0);
+});
+
+// protects: the same count posted twice (a second press after a lost reply, or the page brought back) is one adjustment.
+// fails_when: a second save posts every difference again.
+// no_claim: two different count screens are two counts; that is not guarded.
+it('posts a count once, however many times it is sent', function () {
+    $screen = ($this->screen)()->set("rows.{$this->milk}.loose", '12');
+    $screen->call('save')->assertHasNoErrors();
+    $screen->call('save')->assertHasNoErrors()->assertRedirect();
+
+    expect(($this->adjustments)())->toBe(1)
         ->and((int) Shop::productRow($this->milk)->qty_on_hand_milli)->toBe(12_000);
 });
 
@@ -177,4 +214,31 @@ it('lets only the inventory create right in, and prints a sheet without book fig
         ->assertSee('Stock count sheet')->assertSee('Milk tin')->assertSee('Old stock')->assertDontSee('Archived and empty')
         ->assertDontSee('21 pcs');
     $this->get('/inventory/count')->assertOk()->assertSee('21 pcs');
+});
+
+// protects: extra stock found on an item that sold out after it was counted can still be posted, at a typed value.
+// fails_when: the screen sends it at the average cost, which no longer exists, and offers no box to type a value in.
+// no_claim: the sale here is a stock-out adjustment standing in for a till sale.
+it('asks for a value when an item counted as extra sells out before the count is posted', function () {
+    $rice = Shop::product($this->actor, 'Rice');
+    Shop::openingStock($this->actor, $rice, 10_000, 1_000);
+    $screen = ($this->screen)()->set("rows.{$rice}.loose", '12'); // books 10 when typed: 2 extra
+    Shop::stockOut($this->actor, $rice, 10_000); // the last 10 sold before posting: books 0
+
+    $screen->call('save')
+        ->assertHasErrors(['form' => '"Rice" has sold out since it was counted, so it has no average cost. Enter the value of the extra stock.'])
+        ->assertSeeHtml("id=\"value-{$rice}\"");
+    expect(($this->adjustments)())->toBe(0);
+
+    $screen->set("rows.{$rice}.value", '4.00')->call('save')->assertHasNoErrors();
+    $line = DB::table('stock_adjustment_items')->where('product_id', $rice)->where('direction', 'IN')->latest('id')->first();
+    expect((int) $line->qty_milli)->toBe(2_000)->and((int) $line->total_cost_minor)->toBe(400)
+        ->and((int) Shop::productRow($rice)->qty_on_hand_milli)->toBe(2_000);
+});
+
+// protects: pressing Enter in a count box moves to the next box instead of posting a half-typed count.
+// fails_when: the form has no Enter handler, so the browser submits it on the first Enter.
+// no_claim: the key press itself is checked in the browser; this only proves the handler is on the form.
+it('keeps Enter in a count box from posting the form', function () {
+    ($this->screen)()->assertSeeHtml('x-on:keydown.enter=');
 });

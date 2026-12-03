@@ -8,6 +8,7 @@ declare(strict_types=1);
 */
 
 use App\Domain\Accounting\ChartOfAccounts;
+use App\Domain\Errors\ConflictError;
 use App\Domain\Errors\ValidationError;
 use App\Enums\AdjustmentReason;
 use App\Services\StockAdjustmentService;
@@ -80,5 +81,44 @@ describe('extra stock valued at the average cost', function () {
         Shop::openingStock($this->actor, $id, 10_000, 3_000, COUNT_DAY); // now 2.00 a unit
 
         expect(($this->count)([['productId' => $id, 'direction' => 'IN', 'qty' => 2_000, 'atAverageCost' => true]])['totalInValue'])->toBe(400);
+    });
+});
+
+describe('the same count sent twice', function () {
+    $send = fn (array $items, string $ref): array => StockAdjustmentService::createStockAdjustment(
+        ['businessDate' => COUNT_DAY, 'reason' => AdjustmentReason::CountCorrection, 'clientRef' => $ref, 'items' => $items],
+        test()->actor,
+    );
+
+    // protects: a count posted again under the same reference answers with the adjustment it already made.
+    // fails_when: the second send posts the differences again, or answers with a different document.
+    // no_claim: runs in one process; the unique index is what holds against two at once.
+    it('answers a repeat with the first adjustment and moves stock once', function () use ($send) {
+        $id = Shop::product($this->actor, 'Sugar');
+        Shop::openingStock($this->actor, $id, 10_000, 1_000, COUNT_DAY);
+        $items = [['productId' => $id, 'direction' => 'OUT', 'qty' => 2_000]];
+
+        $first = $send($items, 'count-abc');
+        $again = $send($items, 'count-abc');
+
+        expect($again['adjustmentId'])->toBe($first['adjustmentId'])
+            ->and($again['adjustmentNo'])->toBe($first['adjustmentNo'])
+            ->and($again['totalOutValue'])->toBe($first['totalOutValue'])
+            ->and(DB::table('stock_adjustments')->where('reason', 'COUNT_CORRECTION')->count())->toBe(1)
+            ->and((int) Shop::productRow($id)->qty_on_hand_milli)->toBe(8_000);
+    });
+
+    // protects: a count that was voided since is not quietly answered as if it still stood.
+    // fails_when: the repeat returns the voided adjustment, or posts the count a second time.
+    // no_claim: none beyond protects.
+    it('refuses a repeat of a count that has been voided since', function () use ($send) {
+        $id = Shop::product($this->actor, 'Salt');
+        Shop::openingStock($this->actor, $id, 10_000, 1_000, COUNT_DAY);
+        $items = [['productId' => $id, 'direction' => 'OUT', 'qty' => 2_000]];
+        $first = $send($items, 'count-void');
+        StockAdjustmentService::voidStockAdjustment($first['adjustmentId'], 'Counted the wrong shelf', $this->actor);
+
+        expect(fn () => $send($items, 'count-void'))->toThrow(ConflictError::class, 'voided since');
+        expect((int) Shop::productRow($id)->qty_on_hand_milli)->toBe(10_000);
     });
 });

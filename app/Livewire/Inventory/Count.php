@@ -14,28 +14,37 @@ use App\Services\CatalogService;
 use App\Services\StockAdjustmentService;
 use App\Support\Clock;
 use App\View\Format;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
 /**
- * A full stock count (issue #1): what the books held when the screen opened is
- * kept, staff type what is on the shelf, and only the differences are posted,
- * as one Stock count correction. Sales during the count do not distort it,
- * because the difference is taken against the figure saved at the start.
- * One sitting: nothing is stored between visits.
+ * A full stock count (issue #1): staff type what is on the shelf, and only the
+ * differences are posted, as one Stock count correction. Each product's book
+ * figure is taken the moment its count is typed, so a sale before that moment
+ * is in both the shelf and the books, and a sale after it in neither; either
+ * way it is not counted twice. One sitting: nothing is stored between visits.
  */
 #[Title('Stock count')]
 final class Count extends Component
 {
-    /** Book quantity of each listed product when the count started: productId => milli-units. */
+    /** The products on this count, as listed when it opened, so one renamed or added meanwhile cannot drop out or slip in. */
+    #[Locked]
+    public array $productIds = [];
+
+    /** Book quantity of each counted product when its count was typed: productId => milli-units. */
     #[Locked]
     public array $expected = [];
 
     /** UTC stamp of when the count started. */
     #[Locked]
     public string $startedAt = '';
+
+    /** Names this count, so the same count sent twice posts once. */
+    #[Locked]
+    public string $countRef = '';
 
     /** @var array<int|string, array{cartons: string, loose: string, value: string}> */
     public array $rows = [];
@@ -60,10 +69,31 @@ final class Count extends Component
     {
         $this->authorize('inventory.create');
         $this->startedAt = Clock::stamp(Clock::now());
+        $this->countRef = bin2hex(random_bytes(8));
         foreach (self::products() as $product) {
-            $this->expected[$product['id']] = $product['qtyOnHand'];
+            $this->productIds[] = $product['id'];
             $this->rows[$product['id']] = ['cartons' => '', 'loose' => '', 'value' => ''];
         }
+    }
+
+    /** A count typed: take that product's books now. Cleared: forget them, so typing it again is a fresh count. */
+    public function updatedRows(mixed $value, ?string $key = null): void
+    {
+        if ($key === null) {
+            return; // the whole form put back, not one field typed; save takes the books for anything left over
+        }
+        [$id, $field] = explode('.', $key) + [1 => ''];
+        $id = (int) $id;
+        if (! in_array($field, ['cartons', 'loose'], true) || ! in_array($id, $this->productIds, true)) {
+            return;
+        }
+        $row = $this->rows[$id] ?? [];
+        if (trim((string) ($row['cartons'] ?? '')) === '' && trim((string) ($row['loose'] ?? '')) === '') {
+            unset($this->expected[$id]);
+
+            return;
+        }
+        $this->expected[$id] ??= (int) DB::table('products')->where('products.id', $id)->value('products.qty_on_hand_milli');
     }
 
     /**
@@ -110,17 +140,26 @@ final class Count extends Component
         $items = [];
         $countedProducts = 0;
         try {
-            foreach (self::products() as $product) {
-                $id = $product['id'];
-                if (! array_key_exists($id, $this->expected)) {
-                    continue; // added since the count started; it was not on this count
+            $listed = collect(self::products())->keyBy('id');
+            foreach ($this->productIds as $id) {
+                $row = $this->rows[$id] ?? [];
+                $product = $listed[$id] ?? null;
+                if ($product === null) {
+                    // Archived or no longer stock-tracked since the count opened: a typed count for it is not silently dropped.
+                    if (trim((string) ($row['cartons'] ?? '')) !== '' || trim((string) ($row['loose'] ?? '')) !== '') {
+                        throw new ValidationError('A product on this count was archived or stopped being stock-tracked since it opened. Open the stock count again.');
+                    }
+
+                    continue;
                 }
-                $counted = self::counted($product, $this->rows[$id] ?? []);
+                $counted = self::counted($product, $row);
                 if ($counted === null) {
                     continue;
                 }
                 $countedProducts++;
-                $difference = Quantity::subtract($counted, (int) $this->expected[$id]);
+                // Typed without its books being taken (the whole form put back): the books as they stand now.
+                $books = (int) ($this->expected[$id] ?? $product['qtyOnHand']);
+                $difference = Quantity::subtract($counted, $books);
                 if ($difference === 0) {
                     continue;
                 }
@@ -129,14 +168,17 @@ final class Count extends Component
 
                     continue;
                 }
-                if ((int) $this->expected[$id] > 0) {
+                // The average is read when posting, so it needs stock in the books both when counted and now.
+                if ($books > 0 && $product['qtyOnHand'] > 0) {
                     $items[] = ['productId' => $id, 'direction' => 'IN', 'qty' => $difference, 'atAverageCost' => true];
 
                     continue;
                 }
                 $typed = trim((string) ($this->rows[$id]['value'] ?? ''));
                 if ($typed === '') {
-                    throw new ValidationError("\"{$product['name']}\" has no stock in the books, so it has no average cost. Enter the value of the extra stock.");
+                    throw new ValidationError($books > 0
+                        ? "\"{$product['name']}\" has sold out since it was counted, so it has no average cost. Enter the value of the extra stock."
+                        : "\"{$product['name']}\" has no stock in the books, so it has no average cost. Enter the value of the extra stock.");
                 }
                 $value = Money::parse($typed);
                 if ($value < 0) {
@@ -167,6 +209,7 @@ final class Count extends Component
                 'businessDate' => Clock::today(),
                 'reason' => AdjustmentReason::CountCorrection,
                 'note' => 'Stock count started '.Format::dateTime($this->startedAt).", {$countedProducts} ".Format::plural($countedProducts, 'product').' counted',
+                'clientRef' => "count-{$this->countRef}",
                 'items' => $items,
             ], $actor);
         } catch (DomainError $e) {
@@ -184,21 +227,22 @@ final class Count extends Component
         $rows = [];
         foreach (self::products() as $product) {
             $id = $product['id'];
-            if (! array_key_exists($id, $this->expected)) {
-                continue;
+            if (! in_array($id, $this->productIds, true)) {
+                continue; // added since the count opened; it is not on this count
             }
             try {
                 $counted = self::counted($product, $this->rows[$id] ?? []);
             } catch (DomainError) {
                 $counted = null;
             }
-            $books = (int) $this->expected[$id];
+            // Frozen once counted; until then the books as they stand.
+            $books = (int) ($this->expected[$id] ?? $product['qtyOnHand']);
             $difference = $counted === null ? null : Quantity::subtract($counted, $books);
             $rows[] = [
                 'product' => $product,
                 'books' => $books,
                 'difference' => $difference,
-                'needsValue' => $difference !== null && $difference > 0 && $books <= 0,
+                'needsValue' => $difference !== null && $difference > 0 && ($books <= 0 || $product['qtyOnHand'] <= 0),
             ];
         }
 

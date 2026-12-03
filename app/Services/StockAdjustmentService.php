@@ -31,7 +31,7 @@ use Illuminate\Support\Facades\DB;
  * stock movement per item, ONE balanced journal entry, and an audit record.
  * A port of the old stock-adjustment.service.ts.
  *
- * Input: ['businessDate', 'reason' => AdjustmentReason, 'note'?, 'occurredAt'? => Carbon,
+ * Input: ['businessDate', 'reason' => AdjustmentReason, 'note'?, 'occurredAt'? => Carbon, 'clientRef'? (the same count sent twice is one adjustment),
  * 'isDemo'?, 'items' => list of ['productId', 'direction' => 'IN'|'OUT', 'qty',
  * 'alt'?, 'altFactor'?, 'totalCost'?, 'atAverageCost'? (IN only: value it at the running average), 'note'?, 'batchId'?]].
  */
@@ -96,6 +96,20 @@ final class StockAdjustmentService
             InventoryService::lockProducts(array_column($input['items'], 'productId'));
             JournalService::readLockDate();
 
+            // The same count sent again (a second press after a lost reply, or the page brought back)
+            // is the adjustment it already made. Read under the products' locks, so the first has finished.
+            $clientRef = $input['clientRef'] ?? null;
+            $existing = $clientRef === null ? null : DB::table('stock_adjustments')->where('stock_adjustments.client_ref', $clientRef)->first();
+            if ($existing !== null) {
+                if ($existing->status !== 'POSTED') {
+                    throw new ConflictError("This count was already posted as {$existing->adjustment_no}, which has been voided since. Open the stock count again to count afresh.");
+                }
+                $values = DB::table('stock_adjustment_items')->where('stock_adjustment_items.adjustment_id', $existing->id)
+                    ->selectRaw("COALESCE(SUM(CASE WHEN direction = 'IN' THEN total_cost_minor END), 0) AS total_in, COALESCE(SUM(CASE WHEN direction = 'OUT' THEN total_cost_minor END), 0) AS total_out")->first();
+
+                return ['adjustmentId' => (int) $existing->id, 'adjustmentNo' => $existing->adjustment_no, 'journalEntryId' => (int) ($existing->journal_entry_id ?? 0), 'totalInValue' => (int) $values->total_in, 'totalOutValue' => (int) $values->total_out];
+            }
+
             $occurredAt = $input['occurredAt'] ?? Clock::now();
             BusinessDate::assertNotFuture($input['businessDate'], Clock::dateOf($occurredAt), 'stock adjustment');
             $at = Clock::stamp($occurredAt);
@@ -109,6 +123,7 @@ final class StockAdjustmentService
                 'occurred_at' => $at,
                 'reason' => $reason->value,
                 'note' => $input['note'] ?? null,
+                'client_ref' => $clientRef,
                 'status' => 'POSTED',
                 'created_by' => $actor->id,
                 'is_demo' => $isDemo,

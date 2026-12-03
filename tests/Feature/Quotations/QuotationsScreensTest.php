@@ -180,3 +180,22 @@ it('cancels a quote with a reason, and refuses without the rights', function () 
     expect(DB::table('quotations')->where('id', $open['quotationId'])->value('status'))->toBe('CANCELLED');
     signedIn($this->ownerId)->get("/quotations/{$open['quotationId']}/print")->assertOk()->assertSee('This quote was withdrawn.');
 });
+
+// protects: every active product is in the item list on a quote line, however big the catalogue.
+// fails_when: the list stops at the first 500 by name, so a product past it can only be found by searching.
+// no_claim: the filler products are written straight to the table; how they are created is covered elsewhere.
+it('lists every active product past the first 500 on a quote line', function () {
+    $now = now();
+    $rows = [];
+    foreach (range(1, 510) as $n) {
+        $rows[] = ['name' => sprintf('Aa filler %03d', $n), 'unit' => 'pcs', 'track_inventory' => true, 'is_active' => true, 'created_at' => $now, 'updated_at' => $now];
+    }
+    foreach (array_chunk($rows, 200) as $chunk) {
+        DB::table('products')->insert($chunk);
+    }
+    $last = Shop::product($this->actor, 'Zz cement', 6_000, 8_000);
+
+    $form = quotesAs($this->ownerId, Form::class)->assertSeeHtml('<option value="'.$last.'">Zz cement</option>');
+    $key = array_key_last($form->get('lines'));
+    $form->set("lines.{$key}.productId", (string) $last)->assertSet("lines.{$key}.unitPrice", '80.00');
+});

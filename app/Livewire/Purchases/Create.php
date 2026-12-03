@@ -193,8 +193,7 @@ final class Create extends Component
         }
         $of = fn (string $symbol): int => $decimals[$symbol] ?? Quantity::DECIMALS;
         $products = [];
-        // shortcut: the first 500 active products, as the old form; a shop with more needs a search box.
-        foreach (CatalogService::listProducts(['limit' => 500]) as $p) {
+        foreach (CatalogService::listActiveProducts() as $p) {
             $products[(string) $p['id']] = [
                 'id' => $p['id'], 'name' => $p['name'], 'unit' => $p['unit'], 'altUnit' => $p['altUnit'], 'altFactorMilli' => $p['altFactor'],
                 'costPrice' => $p['costPrice'], 'altCostPrice' => $p['altCostPrice'], 'unitDecimals' => $of($p['unit']),

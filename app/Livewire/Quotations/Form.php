@@ -62,7 +62,7 @@ final class Form extends Component
     /** @var array<string, ?array>|null the item list of this request (see products()) */
     private ?array $listed = null;
 
-    /** Typed to find a stock item by name, code or barcode; the list on each line holds only the first 500. */
+    /** Typed to find a stock item by name, code or barcode, quicker than the list on each line. */
     public string $search = '';
 
     public function mount(?int $id = null): void
@@ -119,7 +119,7 @@ final class Form extends Component
     private function products(): array
     {
         // Read once per request: the list is asked for by the update hooks and again by render.
-        $this->listed ??= collect(CatalogService::listProducts(['limit' => 500]))->keyBy(fn (array $p): string => (string) $p['id'])->all();
+        $this->listed ??= collect(CatalogService::listActiveProducts())->keyBy(fn (array $p): string => (string) $p['id'])->all();
         // The items already on the quote, wherever they fall in the list, so their lines keep their name, price and carton size.
         foreach ($this->lines as $line) {
             $id = (string) ($line['productId'] ?? '');

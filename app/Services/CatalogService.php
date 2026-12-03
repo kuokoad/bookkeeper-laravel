@@ -515,6 +515,20 @@ final class CatalogService
     }
 
     /** @return list<array> ProductListItem rows */
+    /**
+     * Every product whose stock can be adjusted or counted: active stock-tracked ones, then archived ones
+     * that still hold stock, so that stock can be taken off.
+     *
+     * @return list<array>
+     */
+    public static function stockTrackedProducts(): array
+    {
+        // shortcut: the first 500 active products, listProducts' ceiling; a picker with search would lift it.
+        $stranded = array_filter(self::listProducts(['limit' => 500, 'productStatus' => 'archived']), fn (array $p): bool => $p['qtyOnHand'] > 0);
+
+        return array_values(array_filter([...self::listProducts(['limit' => 500]), ...$stranded], fn (array $p): bool => $p['trackInventory']));
+    }
+
     public static function listProducts(array $query = []): array
     {
         $fallbackMin = self::getLowStockThreshold();

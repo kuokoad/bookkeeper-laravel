@@ -26,6 +26,7 @@ final class Pages
         'finding-things' => ['Finding things', 'Narrow any list to exactly what you want, and take it away as a spreadsheet.', 'how-to/find-anything.md'],
         'quoting' => ['Quoting a customer', 'Give a contractor a price they can take away, then turn it into a sale without typing it again.', 'how-to/quote-a-customer.md'],
         'fixing-a-mistake' => ['Fixing a mistake', 'Undo a wrong sale, take goods back, or correct a count — without deleting anything.', 'how-to/fix-a-mistake.md'],
+        'stock-count' => ['Doing a stock count', 'Print a count sheet, count the shelves, and post only the differences.', 'how-to/do-a-stock-count.md'],
         'credit-and-payments' => ['Buying and selling on credit', 'Take goods before paying, sell to customers who pay later, and see which invoice a payment settles.', 'how-to/credit-and-payments.md'],
         'moving-money' => ['Moving money between accounts', "Bank the day's cash, or move money between Cash, MoMo and the bank without touching profit.", 'how-to/transfer-between-accounts.md'],
         'backdating-a-sale' => ['Recording a sale on an earlier day', 'Enter paper receipts on the day they happened, and what the till refuses.', 'how-to/backdate-a-sale.md'],

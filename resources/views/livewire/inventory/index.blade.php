@@ -10,6 +10,7 @@
             <x-csv-button list="stock-movements" :query="$list['carried']" />
             <x-button variant="secondary" size="sm" href="/inventory/adjustments">Adjustments</x-button>
             @can('inventory.create')
+                <x-button variant="secondary" size="sm" href="/inventory/count">Stock count</x-button>
                 <x-button size="sm" href="/inventory/adjustments/new">New adjustment</x-button>
             @endcan
         </x-slot:actions>

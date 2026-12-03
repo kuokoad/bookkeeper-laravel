@@ -33,7 +33,7 @@ use Illuminate\Support\Facades\DB;
  *
  * Input: ['businessDate', 'reason' => AdjustmentReason, 'note'?, 'occurredAt'? => Carbon,
  * 'isDemo'?, 'items' => list of ['productId', 'direction' => 'IN'|'OUT', 'qty',
- * 'alt'?, 'altFactor'?, 'totalCost'?, 'note'?, 'batchId'?]].
+ * 'alt'?, 'altFactor'?, 'totalCost'?, 'atAverageCost'? (IN only: value it at the running average), 'note'?, 'batchId'?]].
  */
 final class StockAdjustmentService
 {
@@ -445,6 +445,17 @@ final class StockAdjustmentService
             }
             if ($item['qty'] <= 0) {
                 throw new ValidationError('Every adjustment line needs a quantity greater than zero.');
+            }
+            if (($item['atAverageCost'] ?? false) === true) {
+                if ($item['direction'] !== 'IN' || isset($item['totalCost'])) {
+                    throw new ValidationError('Only stock coming in without a value can be valued at the average cost.');
+                }
+                // Read after the lock, so a purchase saved meanwhile cannot leave the extra stock at a stale average.
+                $onHand = (int) $product->qty_on_hand_milli;
+                if ($onHand <= 0) {
+                    throw new ValidationError("\"{$product->name}\" has no stock in the books, so it has no average cost. Enter the value of the extra stock.");
+                }
+                $item['totalCost'] = Money::mulDiv((int) $product->stock_value_minor, $item['qty'], $onHand);
             }
             if ($item['direction'] === 'IN' && ! isset($item['totalCost'])) {
                 throw new ValidationError('Adding stock requires the value of the goods received.');

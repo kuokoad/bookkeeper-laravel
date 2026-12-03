@@ -14,7 +14,9 @@
             <x-slot:action><x-button href="/products/new">Add a stock item</x-button></x-slot:action>
         </x-empty-state>
     @else
-        <form wire:submit="save" class="space-y-4" novalidate>
+        {{-- Enter in a box moves to the next box, as typing a paper sheet expects; only the button posts. --}}
+        <form wire:submit="save" class="space-y-4" novalidate
+              x-data x-on:keydown.enter="if ($event.target.matches('input')) { $event.preventDefault(); const boxes = [...$el.querySelectorAll('input:not([disabled])')]; (boxes[boxes.indexOf($event.target) + 1] ?? $event.target).focus(); }">
             @error('form')<x-alert tone="danger">{{ $message }}</x-alert>@enderror
             @if ($notice)<x-alert tone="success">{{ $notice }}</x-alert>@endif
 

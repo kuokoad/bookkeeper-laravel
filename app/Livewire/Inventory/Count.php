@@ -168,14 +168,17 @@ final class Count extends Component
 
                     continue;
                 }
-                if ($books > 0) {
+                // The average is read when posting, so it needs stock in the books both when counted and now.
+                if ($books > 0 && $product['qtyOnHand'] > 0) {
                     $items[] = ['productId' => $id, 'direction' => 'IN', 'qty' => $difference, 'atAverageCost' => true];
 
                     continue;
                 }
                 $typed = trim((string) ($this->rows[$id]['value'] ?? ''));
                 if ($typed === '') {
-                    throw new ValidationError("\"{$product['name']}\" has no stock in the books, so it has no average cost. Enter the value of the extra stock.");
+                    throw new ValidationError($books > 0
+                        ? "\"{$product['name']}\" has sold out since it was counted, so it has no average cost. Enter the value of the extra stock."
+                        : "\"{$product['name']}\" has no stock in the books, so it has no average cost. Enter the value of the extra stock.");
                 }
                 $value = Money::parse($typed);
                 if ($value < 0) {
@@ -239,7 +242,7 @@ final class Count extends Component
                 'product' => $product,
                 'books' => $books,
                 'difference' => $difference,
-                'needsValue' => $difference !== null && $difference > 0 && $books <= 0,
+                'needsValue' => $difference !== null && $difference > 0 && ($books <= 0 || $product['qtyOnHand'] <= 0),
             ];
         }
 

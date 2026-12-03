@@ -215,3 +215,30 @@ it('lets only the inventory create right in, and prints a sheet without book fig
         ->assertDontSee('21 pcs');
     $this->get('/inventory/count')->assertOk()->assertSee('21 pcs');
 });
+
+// protects: extra stock found on an item that sold out after it was counted can still be posted, at a typed value.
+// fails_when: the screen sends it at the average cost, which no longer exists, and offers no box to type a value in.
+// no_claim: the sale here is a stock-out adjustment standing in for a till sale.
+it('asks for a value when an item counted as extra sells out before the count is posted', function () {
+    $rice = Shop::product($this->actor, 'Rice');
+    Shop::openingStock($this->actor, $rice, 10_000, 1_000);
+    $screen = ($this->screen)()->set("rows.{$rice}.loose", '12'); // books 10 when typed: 2 extra
+    Shop::stockOut($this->actor, $rice, 10_000); // the last 10 sold before posting: books 0
+
+    $screen->call('save')
+        ->assertHasErrors(['form' => '"Rice" has sold out since it was counted, so it has no average cost. Enter the value of the extra stock.'])
+        ->assertSeeHtml("id=\"value-{$rice}\"");
+    expect(($this->adjustments)())->toBe(0);
+
+    $screen->set("rows.{$rice}.value", '4.00')->call('save')->assertHasNoErrors();
+    $line = DB::table('stock_adjustment_items')->where('product_id', $rice)->where('direction', 'IN')->latest('id')->first();
+    expect((int) $line->qty_milli)->toBe(2_000)->and((int) $line->total_cost_minor)->toBe(400)
+        ->and((int) Shop::productRow($rice)->qty_on_hand_milli)->toBe(2_000);
+});
+
+// protects: pressing Enter in a count box moves to the next box instead of posting a half-typed count.
+// fails_when: the form has no Enter handler, so the browser submits it on the first Enter.
+// no_claim: the key press itself is checked in the browser; this only proves the handler is on the form.
+it('keeps Enter in a count box from posting the form', function () {
+    ($this->screen)()->assertSeeHtml('x-on:keydown.enter=');
+});

@@ -45,8 +45,9 @@ Nothing is kept if you leave the page, so type the whole sheet in one go.
 - **Short** (fewer on the shelf than the books): taken out at the item's average
   cost, the same way a sale is costed.
 - **Extra** (more on the shelf): put in at the item's average cost.
-- **Extra, but the books hold none** (or less than none): there is no average
-  cost to use, so the screen asks you for the value of the extra stock.
+- **Extra, but the books hold none** (or less than none, or the item sold out
+  after you counted it): there is no average cost to use, so the screen asks
+  you for the value of the extra stock.
 
 If every count matches the books, nothing is posted and the screen says so.
 

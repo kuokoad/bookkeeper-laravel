@@ -8,6 +8,7 @@ use App\Livewire\Purchases\Index;
 use App\Livewire\Purchases\Show;
 use App\Models\User;
 use App\Services\Actor;
+use App\Services\CatalogService;
 use App\Services\InventoryService;
 use App\Services\PurchaseService;
 use App\Services\SupplierService;
@@ -181,8 +182,8 @@ it('refuses the void and return actions without their rights', function () {
     Livewire::actingAs($viewer)->test(Show::class, ['id' => (string) $this->credit['purchaseId']])->call('recordReturn')->assertForbidden();
 });
 
-// protects: a purchase can be recorded for any active product, however big the catalogue.
-// fails_when: the product list stops at the first 500 by name, so a product past it is missing and its catalog cost is not filled in.
+// protects: a purchase can be recorded for any active product, however big the catalogue, and not for an archived one.
+// fails_when: the product list stops at the first 500 by name, so a product past it is missing and its catalog cost is not filled in; or it offers archived products.
 // no_claim: the filler products are written straight to the table; how they are created is covered elsewhere.
 it('offers every active product past the first 500, at its catalog cost', function () {
     $now = now();
@@ -194,9 +195,10 @@ it('offers every active product past the first 500, at its catalog cost', functi
         DB::table('products')->insert($chunk);
     }
     $last = Shop::product($this->actor, 'Zz cement', 6_000, 8_000);
+    CatalogService::setProductActive(Shop::product($this->actor, 'Zz archived', 1_000, 2_000), false, $this->actor);
 
     Livewire::actingAs(User::query()->findOrFail($this->ownerId))->test(Create::class)
-        ->assertSeeHtml('<option value="'.$last.'">Zz cement')
+        ->assertSeeHtml('<option value="'.$last.'">Zz cement')->assertDontSee('Zz archived')
         ->set('rows.0.productId', (string) $last)
         ->assertSet('rows.0.unitCost', '60.00');
 });

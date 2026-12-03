@@ -23,7 +23,7 @@ So there is no Delete button anywhere, and you should not go looking for one.
 | You recorded an expense twice | **Void** it | the row on Expenses |
 | A payment was recorded against the wrong customer | **Void** the payment | the payment row |
 | You banked the wrong amount, or into the wrong account | **Void** the transfer, then record it again | the row on Accounts → Transfers |
-| The shelf count does not match the app | **Stock adjustment** | Inventory → New adjustment |
+| The shelf count does not match the app | **Stock count** (see [Doing a stock count](do-a-stock-count.md)) | Inventory → Stock count |
 | Goods were damaged, lost or expired | **Stock adjustment** | Inventory → New adjustment |
 
 **Void** and **return** are different things and the app keeps them apart on purpose.

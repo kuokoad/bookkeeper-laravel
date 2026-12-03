@@ -263,11 +263,7 @@ final class NewAdjustment extends Component
     /** @return list<array> */
     private function trackedProducts(): array
     {
-        // shortcut: the first 500 active products, the service's ceiling; a picker with search would lift it.
-        // An archived product is offered only while it still holds stock, so that stock can be taken off.
-        $stranded = array_filter(CatalogService::listProducts(['limit' => 500, 'productStatus' => 'archived']), fn (array $p): bool => $p['qtyOnHand'] > 0);
-
-        return array_values(array_filter([...CatalogService::listProducts(['limit' => 500]), ...$stranded], fn (array $p): bool => $p['trackInventory']));
+        return CatalogService::stockTrackedProducts();
     }
 
     public function render(): View

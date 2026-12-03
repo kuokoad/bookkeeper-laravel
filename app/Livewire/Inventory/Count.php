@@ -38,6 +38,10 @@ final class Count extends Component
     #[Locked]
     public array $expected = [];
 
+    /** Carton size of each counted product when its count was typed: productId => milli-units, or null for none. */
+    #[Locked]
+    public array $factors = [];
+
     /** UTC stamp of when the count started. */
     #[Locked]
     public string $startedAt = '';
@@ -89,11 +93,21 @@ final class Count extends Component
         }
         $row = $this->rows[$id] ?? [];
         if (trim((string) ($row['cartons'] ?? '')) === '' && trim((string) ($row['loose'] ?? '')) === '') {
-            unset($this->expected[$id]);
+            unset($this->expected[$id], $this->factors[$id]);
 
             return;
         }
-        $this->expected[$id] ??= (int) DB::table('products')->where('products.id', $id)->value('products.qty_on_hand_milli');
+        if (! array_key_exists($id, $this->expected)) {
+            $now = DB::table('products')->where('products.id', $id)->first(['products.qty_on_hand_milli', 'products.alt_factor_milli']);
+            $this->expected[$id] = (int) ($now->qty_on_hand_milli ?? 0);
+            $this->factors[$id] = $now?->alt_factor_milli === null ? null : (int) $now->alt_factor_milli;
+        }
+    }
+
+    /** The carton size a row was typed against, so a carton changed meanwhile cannot change what was counted. */
+    private function factorFor(array $product): ?int
+    {
+        return array_key_exists($product['id'], $this->factors) ? $this->factors[$product['id']] : $product['altFactor'];
     }
 
     /**
@@ -101,7 +115,7 @@ final class Count extends Component
      *
      * @throws ValidationError when what was typed cannot be read
      */
-    private static function counted(array $product, array $row): ?int
+    private static function counted(array $product, array $row, ?int $factor): ?int
     {
         $cartons = trim((string) ($row['cartons'] ?? ''));
         $loose = trim((string) ($row['loose'] ?? ''));
@@ -111,14 +125,14 @@ final class Count extends Component
         $name = $product['name'];
         $total = 0;
         if ($cartons !== '') {
-            if ($product['altFactor'] === null) {
+            if ($factor === null) {
                 throw new ValidationError("\"{$name}\" has no carton size. Count it in {$product['unit']}.");
             }
             $entry = Quantity::parse($cartons);
             if ($entry < 0) {
                 throw new ValidationError("\"{$name}\": a count cannot be negative.");
             }
-            $total = Quantity::toBase($entry, $product['altFactor']);
+            $total = Quantity::toBase($entry, $factor);
         }
         if ($loose !== '') {
             $entry = Quantity::parse($loose);
@@ -152,7 +166,7 @@ final class Count extends Component
 
                     continue;
                 }
-                $counted = self::counted($product, $row);
+                $counted = self::counted($product, $row, $this->factorFor($product));
                 if ($counted === null) {
                     continue;
                 }
@@ -231,7 +245,7 @@ final class Count extends Component
                 continue; // added since the count opened; it is not on this count
             }
             try {
-                $counted = self::counted($product, $this->rows[$id] ?? []);
+                $counted = self::counted($product, $this->rows[$id] ?? [], $this->factorFor($product));
             } catch (DomainError) {
                 $counted = null;
             }

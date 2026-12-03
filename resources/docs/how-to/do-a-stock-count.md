@@ -53,5 +53,11 @@ If every count matches the books, nothing is posted and the screen says so.
 
 ## If the count was wrong
 
-Open the adjustment from **Inventory → Adjustments** and **void** it. That posts
-the opposite, dated today, and the books are as they were. Then count again.
+Open the adjustment from **Inventory → Adjustments** and **void** it, giving a
+reason. That posts the exact opposite, dated today and at the same values, so
+the count's differences are undone. Sales and purchases since the count stay as
+they are. Then count again.
+
+A void can be refused, for example when the count took out more than the books
+held and stock has come in since. The screen says why. Then do a new stock
+count instead: it posts only what is still different.

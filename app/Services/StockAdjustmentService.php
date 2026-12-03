@@ -509,6 +509,9 @@ final class StockAdjustmentService
                 $movement['batch'] = ['kind' => 'SOURCE', 'allocations' => [['batchId' => $batch['id'], 'batchRef' => $batch['batchRef'], 'qtyMilli' => $item['qty']]]];
             } elseif ($reason === AdjustmentReason::Expired && $item['direction'] === 'OUT') {
                 $movement['batch'] = ['kind' => 'PICK', 'expiredFirst' => true];
+            } elseif ($reason === AdjustmentReason::CountCorrection && $item['direction'] === 'OUT') {
+                // A count says the goods are gone; an expired crate in the books cannot refuse that, as it refuses a sale.
+                $movement['batch'] = ['kind' => 'PICK', 'allowExpired' => true];
             }
             $moved = InventoryService::recordStockMovement($movement);
             // D26: stock counted in onto a shelf that was below zero.

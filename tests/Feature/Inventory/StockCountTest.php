@@ -12,6 +12,7 @@ use App\Livewire\Inventory\Count;
 use App\Models\User;
 use App\Services\Actor;
 use App\Services\CatalogService;
+use App\Support\Clock;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use Tests\Support\Shop;
@@ -271,4 +272,38 @@ it('lists every stock-tracked product past the first 500, and leaves out service
     ($this->screen)()->set("rows.{$stranded}.loose", '1')->call('save')->assertHasNoErrors();
     expect((int) Shop::productRow($stranded)->qty_on_hand_milli)->toBe(1_000);
     signedIn($this->ownerId)->get('/inventory/count/sheet')->assertOk()->assertSee('Zz item 510');
+});
+
+// protects: cartons counted against the carton size shown when they were typed.
+// fails_when: a carton size corrected before posting turns the same 2 cartons into a different count.
+// no_claim: the carton can only change while the product has nothing but opening stock (CatalogService).
+it('counts cartons at the carton size they were typed against, if it changes before posting', function () {
+    $evap = CatalogService::createProduct(['name' => 'Evaporated Milk', 'unit' => 'tin', 'altUnit' => 'Carton', 'altFactor' => 24_000, 'costPrice' => 100, 'sellingPrice' => 150], $this->actor);
+    Shop::openingStock($this->actor, $evap, 50_000, 5_000);
+
+    $screen = ($this->screen)()->set("rows.{$evap}.cartons", '2')->set("rows.{$evap}.loose", '1'); // 49 counted
+    CatalogService::updateProduct($evap, ['name' => 'Evaporated Milk', 'unit' => 'tin', 'altUnit' => 'Carton', 'altFactor' => 12_000, 'costPrice' => 100, 'sellingPrice' => 150], $this->actor);
+
+    $screen->call('save')->assertHasNoErrors();
+
+    expect((int) Shop::productRow($evap)->qty_on_hand_milli)->toBe(49_000);
+});
+
+// protects: a count can write off stock whose only batch has passed its date, even when expired stock blocks the till.
+// fails_when: the shortage is refused with the till's expired-stock message, so the count cannot be posted at all.
+// no_claim: which batch a shortage comes from beyond "good stock first" (FEFO).
+it('posts a shortage of stock that has expired, though expired stock blocks sales', function () {
+    Shop::setting('expiry_blocks_sales', true);
+    $yoghurt = Shop::product($this->actor, 'Yoghurt', 200, 300);
+    Shop::move([
+        'productId' => $yoghurt, 'direction' => 'IN', 'qty' => 4_000, 'totalCost' => 800, 'movementType' => 'ADJUSTMENT_IN', 'sourceType' => 'TEST',
+        'businessDate' => '2025-12-01', 'occurredAt' => Clock::fromStamp('2025-12-01 09:00:00'), 'batch' => ['kind' => 'NEW', 'expiryDate' => '2026-01-01'],
+    ]);
+
+    ($this->screen)()->set("rows.{$yoghurt}.loose", '0')->call('save')->assertHasNoErrors()->assertRedirect();
+
+    $line = DB::table('stock_adjustment_items')->where('product_id', $yoghurt)->sole();
+    expect($line->direction)->toBe('OUT')->and((int) $line->qty_milli)->toBe(4_000)->and((int) $line->total_cost_minor)->toBe(800)
+        ->and((int) Shop::productRow($yoghurt)->qty_on_hand_milli)->toBe(0)
+        ->and((int) DB::table('product_batches')->where('product_id', $yoghurt)->sum('qty_milli'))->toBe(0);
 });

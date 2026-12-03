@@ -18,7 +18,7 @@
             @error('form')<x-alert tone="danger">{{ $message }}</x-alert>@enderror
             @if ($notice)<x-alert tone="success">{{ $notice }}</x-alert>@endif
 
-            <p class="text-sm text-content-muted">Books figures are as they stood when this count started ({{ Format::dateTime($startedAt) }}). Sales made since do not change the differences. Finish the count in one sitting: nothing is kept if you leave this page.</p>
+            <p class="text-sm text-content-muted">Type each shelf as you count it. A product's books figure is fixed the moment you type its count, so sales before or after that do not change its difference. Counted on paper first? Keep the till closed until the count is posted. Finish in one sitting: nothing is kept if you leave this page.</p>
 
             <x-table>
                 <x-slot:head>

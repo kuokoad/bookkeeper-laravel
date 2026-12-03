@@ -117,9 +117,9 @@ it('backs up, restores into an empty database, and every figure and every table 
 });
 
 it('brings an older backup up to date after restoring it, so the till can still sell', function () {
-    // A backup taken before supplier opening debt: rolls back the column drop, then the opening-debt
-    // migration, so both down() methods run and the tables lack what today's code writes.
-    $rolledBack = nuna(BACKUP_SOURCE, 'migrate:rollback', '--step=2', '--force');
+    // A backup taken before supplier opening debt: rolls back the stock count reference, the column drop,
+    // then the opening-debt migration, so their down() methods run and the tables lack what today's code writes.
+    $rolledBack = nuna(BACKUP_SOURCE, 'migrate:rollback', '--step=3', '--force');
     expect($rolledBack->successful())->toBeTrue($rolledBack->errorOutput().$rolledBack->output())
         ->and(Schema::connection('source')->hasColumn('supplier_payments', 'opening_paid_minor'))->toBeFalse()
         ->and(Schema::connection('source')->hasColumn('suppliers', 'opening_entry_id'))->toBeFalse();
@@ -132,7 +132,8 @@ it('brings an older backup up to date after restoring it, so the till can still 
     $pending = nuna(BACKUP_TARGET, 'migrate:status', '--pending');
     expect($pending->output())->not->toContain('Pending')
         ->and(Schema::connection('target')->hasColumn('supplier_payments', 'opening_paid_minor'))->toBeTrue()
-        ->and(Schema::connection('target')->hasColumn('suppliers', 'opening_entry_id'))->toBeFalse();
+        ->and(Schema::connection('target')->hasColumn('suppliers', 'opening_entry_id'))->toBeFalse()
+        ->and(Schema::connection('target')->hasColumn('stock_adjustments', 'client_ref'))->toBeTrue();
 });
 
 it('refuses without --force, changing nothing', function () {

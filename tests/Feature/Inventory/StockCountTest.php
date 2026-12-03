@@ -110,18 +110,55 @@ it('adds 2 cartons of 24 and 5 loose to 53, and refuses cartons for a product wi
     expect((int) Shop::productRow($evap)->qty_on_hand_milli)->toBe(53_000);
 });
 
-// protects: sales during the count do not distort it; the difference is against the books when the count started.
-// fails_when: the difference is taken against the books at save time, double-counting the sales.
+// protects: a sale made after the screen opened but before the shelf was counted is not taken off a second time.
+// fails_when: the books are frozen when the screen opens, so the 3 sold are posted again as a shortage.
 // no_claim: the sale here is a stock-out adjustment standing in for a till sale; both move stock the same way.
-it('takes the difference against the books when the count started, not when it was saved', function () {
-    $screen = ($this->screen)(); // books 21 now
-    Shop::stockOut($this->actor, $this->milk, 3_000); // 3 leave the shelf while counting: 18
+it('takes the books for a product when its count is typed, so a sale before that is not counted twice', function () {
+    $screen = ($this->screen)(); // books 21 when the screen opens
+    Shop::stockOut($this->actor, $this->milk, 3_000); // 3 sold before this shelf is counted: 18 on the shelf and in the books
 
-    $screen->set("rows.{$this->milk}.loose", '15')->call('save')->assertHasNoErrors();
+    $screen->set("rows.{$this->milk}.loose", '18')->call('save')->assertHasNoErrors()
+        ->assertSee('The count matches the books. Nothing to post.');
+
+    expect(($this->adjustments)())->toBe(0)
+        ->and((int) Shop::productRow($this->milk)->qty_on_hand_milli)->toBe(18_000);
+});
+
+// protects: a sale made after a shelf was counted and typed, but before posting, does not distort that row.
+// fails_when: the difference is taken against the books at save time, writing the sale off a second time.
+// no_claim: the sale here is a stock-out adjustment standing in for a till sale.
+it('keeps the books as they were when the row was typed, so a sale before posting is not counted twice', function () {
+    $screen = ($this->screen)()->set("rows.{$this->milk}.loose", '15'); // books 21 when typed: 6 short
+    Shop::stockOut($this->actor, $this->milk, 3_000); // 3 sold before posting: books 18, shelf 12
+
+    $screen->call('save')->assertHasNoErrors();
 
     $line = DB::table('stock_adjustment_items')->join('stock_adjustments', 'stock_adjustments.id', '=', 'stock_adjustment_items.adjustment_id')
         ->where('stock_adjustments.reason', 'COUNT_CORRECTION')->sole();
     expect((int) $line->qty_milli)->toBe(6_000)
+        ->and((int) Shop::productRow($this->milk)->qty_on_hand_milli)->toBe(12_000);
+});
+
+// protects: clearing a row and typing it again takes the books afresh, as a new count of that shelf.
+// fails_when: the first figure sticks, so a sale between the two counts is written off again.
+// no_claim: none beyond protects.
+it('takes the books again when a row is cleared and counted again', function () {
+    $screen = ($this->screen)()->set("rows.{$this->milk}.loose", '20')->set("rows.{$this->milk}.loose", '');
+    Shop::stockOut($this->actor, $this->milk, 3_000); // books 18
+
+    $screen->set("rows.{$this->milk}.loose", '18')->call('save')->assertHasNoErrors();
+    expect(($this->adjustments)())->toBe(0);
+});
+
+// protects: the same count posted twice (a second press after a lost reply, or the page brought back) is one adjustment.
+// fails_when: a second save posts every difference again.
+// no_claim: two different count screens are two counts; that is not guarded.
+it('posts a count once, however many times it is sent', function () {
+    $screen = ($this->screen)()->set("rows.{$this->milk}.loose", '12');
+    $screen->call('save')->assertHasNoErrors();
+    $screen->call('save')->assertHasNoErrors()->assertRedirect();
+
+    expect(($this->adjustments)())->toBe(1)
         ->and((int) Shop::productRow($this->milk)->qty_on_hand_milli)->toBe(12_000);
 });
 

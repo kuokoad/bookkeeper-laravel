@@ -5,7 +5,7 @@
 This is a rebuild, not a new product. The requirements are the old app's behaviour (`C:\ClaudeProjects\bookkeeper`), unchanged unless [../PLAN.md](../PLAN.md) records a reason.
 
 ## 1. Problem
-A small Ghanaian retail shop needs its sales, stock, debts, cash and tax kept correctly, on its own PC, with no internet needed to make a sale. NunaBooks already does this on Next.js + SQLite. It is being moved to Laravel + MySQL (reason: the owner's choice of stack, given in PROMPT.md; any wider motive is TBD). The risk is that the move silently changes a figure.
+A small Ghanaian retail shop needs its sales, stock, debts, cash and tax kept correctly, on its own PC, with no internet needed to make a sale. NunaBooks already does this on Next.js + SQLite. It is being moved to Laravel + MySQL (reason: the owner's choice of stack, given in PROMPT.md, `git show 7fefeb3:PROMPT.md`; any wider motive is TBD). The risk is that the move silently changes a figure.
 
 ## 2. Goals
 - Every figure the old app shows is the same in the new app for the same data: `nuna:reconcile` reports zero differences.

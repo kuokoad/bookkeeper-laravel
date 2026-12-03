@@ -1,7 +1,7 @@
 # PLAN: rebuild NunaBooks in Laravel + MySQL
 
 **Status:** approved 2026-11-05 with the recommended answers to Q1–Q8. Phase 0 built. · **Date:** 2026-11-05
-**Spec:** `C:\ClaudeProjects\bookkeeper` (read-only). **Brief:** [PROMPT.md](PROMPT.md).
+**Spec:** `C:\ClaudeProjects\bookkeeper` (read-only). **Brief:** PROMPT.md (no longer tracked; `git show 7fefeb3:PROMPT.md`).
 
 Sources read: the old ARCHITECTURE.md (all), README.md, CLAUDE.md, the schema as actually built by its 28 migrations (42 tables, every CHECK and index), `src/domain/` (money, quantity, rate, costing, batches, tax components, sale calculation, period lock, chart of accounts), every service in `src/services/` and `reporting/`, the 66 files in `tests/services/` (by test title and samples, not every assertion), the last 30 commits, `src/lib/auth/`, routes and actions, deployment scripts and docs.
 

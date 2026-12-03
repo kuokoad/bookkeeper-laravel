@@ -23,7 +23,7 @@ flowchart LR
 
 | Layer | Choice | Reason |
 |---|---|---|
-| Framework | Laravel, latest stable at build time (version TBD; check its docs, not memory) | Asked for in PROMPT.md. |
+| Framework | Laravel, latest stable at build time (version TBD; check its docs, not memory) | Asked for in PROMPT.md (`git show 7fefeb3:PROMPT.md`). |
 | Screens | Blade + Livewire, Tailwind | Server-rendered like the old app's Server Components; no SPA build for the shop PC to run. |
 | Language | PHP 8.4 (Laragon on the dev PC has 8.4.19 and 8.5.4) | 64-bit `int`; `brick/math` `BigInteger` for any multiply that could overflow. |
 | Database | MySQL 8.4 LTS, InnoDB, `utf8mb4`, strict mode, `time_zone = '+00:00'` | Asked for. Enforces `CHECK` (8.0.16+). |

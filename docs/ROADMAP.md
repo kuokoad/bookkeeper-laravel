@@ -56,10 +56,10 @@ Every phase follows the same loop: port the old tests → write the code → com
 ## Phase 9: Proof and cut-over 🟡
 - ⬜ Reconcile shows zero differences on a copy of real data (waiting for a copy of the shop database; zero differences on the old demo database)
 - ✅ Backup restored into an empty DB with matching reports (BackupRestoreTest; nuna:backup and nuna:restore run on the demo shop 2026-11-06, verified)
-- ✅ Playwright click-through with screenshots (`screenshots/final/`, 96 files, all modules passed, figures agree)
+- ✅ Playwright click-through with screenshots (96 files, all modules passed, figures agree; in git history at `7fefeb3:screenshots/final/`, no longer tracked)
 - ✅ README and ARCHITECTURE list every behaviour difference
 
-**Exit criteria:** the "Done means" list in [../PROMPT.md](../PROMPT.md) is all true.
+**Exit criteria:** the "Done means" list in PROMPT.md (`git show 7fefeb3:PROMPT.md`) is all true.
 
 ## Later / ideas
 - HTTPS on the LAN; off-site backup sync; FIFO costing behind the costing interface (old §19 trade-offs).

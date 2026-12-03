@@ -26,6 +26,8 @@ Homestead.yaml
 Thumbs.db
 /.playwright-cli/
 /screenshots/*
-!/screenshots/final/
 graphify-out/
 /.claude/
+# Planning briefs, not needed on the shop PC. Last tracked copies: git show 7fefeb3:PROMPT.md (and DESIGN-jinu.md)
+/PROMPT.md
+/DESIGN-jinu.md

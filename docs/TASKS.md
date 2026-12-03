@@ -121,7 +121,7 @@ Nothing blocked. (The demo data seeder was waiting on the sales, purchase and ca
 - [x] `nuna:reconcile` skips the audit row a backup writes after the import (`CREATE` / `backup`) and counts it on its own line; any other row added after the import is still a difference (`cc3bbed`, `ImportTest`)
 - [x] The dev `.env` uses `nunabooks_jocee`, the untouched import: `nuna:reconcile` zero differences on 4,202 rows and 611 report figures (2026-11-10)
 - [x] Each `php artisan test` run makes and drops its own `nunabooks_test_run_<pid>` and sweeps those of runs that were killed, so two runs never clash; `DB_DATABASE=<name>` pins one (`493044e`, `tests/TestCase.php`). The old shared test and scratch databases were dropped; `nunabooks_demo` stays for the `design-review` and `practical-jones-9db069` worktrees
-- [x] Playwright CLI click-through of every module, screenshots in `screenshots/`, figures match the old app: done, 96 screenshots in `screenshots/final/`, every module passed, the figure checks agree with the old app
+- [x] Playwright CLI click-through of every module, screenshots in `screenshots/`, figures match the old app: done, 96 screenshots, kept in git history at `7fefeb3:screenshots/final/` (no longer tracked, so they stay off the shop PC), every module passed, the figure checks agree with the old app
 - [x] README and ARCHITECTURE list every behaviour difference and why (README table; ARCHITECTURE §4.1 links it; open owner decisions in PLAN §10, D1 to D24)
 
 - [x] Supplier opening debt can be posted on the supplier page, settled oldest first and aged as of a trading date, including payments voided later.

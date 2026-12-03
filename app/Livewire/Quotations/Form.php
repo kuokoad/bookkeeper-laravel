@@ -59,10 +59,10 @@ final class Form extends Component
     #[Locked]
     public int $nextKey = 1;
 
-    /** @var array<string, ?array>|null the item list of this request (see products()) */
+    /** @var array<string, array>|null the item list of this request (see products()) */
     private ?array $listed = null;
 
-    /** Typed to find a stock item by name, code or barcode; the list on each line holds only the first 500. */
+    /** Typed to find a stock item by name, code or barcode, quicker than the list on each line. */
     public string $search = '';
 
     public function mount(?int $id = null): void
@@ -115,21 +115,11 @@ final class Form extends Component
         }
     }
 
-    /** @return array<string, array> active products by id */
+    /** @return array<string, array> active products by id; a line on an archived one finds nothing, as before */
     private function products(): array
     {
         // Read once per request: the list is asked for by the update hooks and again by render.
-        $this->listed ??= collect(CatalogService::listProducts(['limit' => 500]))->keyBy(fn (array $p): string => (string) $p['id'])->all();
-        // The items already on the quote, wherever they fall in the list, so their lines keep their name, price and carton size.
-        foreach ($this->lines as $line) {
-            $id = (string) ($line['productId'] ?? '');
-            if ($id !== '' && ctype_digit($id) && ! array_key_exists($id, $this->listed)) {
-                // Null when it is archived or gone, kept so it is not looked up again.
-                $this->listed[$id] = CatalogService::listProducts(['id' => (int) $id, 'limit' => 1])[0] ?? null;
-            }
-        }
-
-        return array_filter($this->listed);
+        return $this->listed ??= collect(CatalogService::listActiveProducts())->keyBy(fn (array $p): string => (string) $p['id'])->all();
     }
 
     /** A search match picked: onto the first empty line, or a new one, at the shelf price. */

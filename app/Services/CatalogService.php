@@ -544,6 +544,21 @@ final class CatalogService
         return $q->get()->map(fn (object $row): array => self::productItem($row, $fallbackMin))->all();
     }
 
+    /**
+     * Every active product by name, uncapped, as a picker that offers the catalogue must be
+     * (purchases, quotations): a cap would hide the products past it without a sign.
+     *
+     * @return list<array> ProductListItem rows
+     */
+    public static function listActiveProducts(): array
+    {
+        $fallbackMin = self::getLowStockThreshold();
+        $q = self::productSelect()->where('products.is_active', true);
+        self::applyProductOrder($q, []);
+
+        return $q->get()->map(fn (object $row): array => self::productItem($row, $fallbackMin))->all();
+    }
+
     /** @return list<array> ProductListItem rows */
     public static function listProducts(array $query = []): array
     {

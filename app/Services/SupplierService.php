@@ -350,12 +350,15 @@ final class SupplierService
         return $q->count();
     }
 
-    /** Just enough to fill a filter dropdown. @return list<array{id: int, name: string, isActive: bool}> */
-    public static function listSupplierOptions(bool $includeInactive = false): array
+    /** Just enough to fill a filter dropdown, uncapped; owingOnly keeps those the shop owes. @return list<array{id: int, name: string, isActive: bool}> */
+    public static function listSupplierOptions(bool $includeInactive = false, bool $owingOnly = false): array
     {
         $q = DB::table('suppliers');
         if (! $includeInactive) {
             $q->where('suppliers.is_active', true);
+        }
+        if ($owingOnly) {
+            $q->whereRaw(self::BALANCE_SQL.' > 0');
         }
 
         return $q->orderByRaw('LOWER(`suppliers`.`name`) ASC')->get(['id', 'name', 'is_active'])

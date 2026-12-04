@@ -11,6 +11,7 @@ use App\Domain\BusinessDate;
 use App\Livewire\Accounting\Index;
 use App\Livewire\Accounting\Journal;
 use App\Livewire\Accounting\Ledger;
+use App\Livewire\Accounting\Payables;
 use App\Livewire\Accounting\Receivables;
 use App\Livewire\Accounting\TrialBalance;
 use App\Models\User;
@@ -211,4 +212,27 @@ it('offers the who-owes-you file only to somebody the export will not refuse', f
     // The file needs the reports right as well as the accounts one; the page needs only accounts.
     signedIn(staff(['accounts' => viewOnly()]))->get('/accounting/receivables')->assertOk()->assertDontSee('/export/report/receivables', false);
     signedIn(staff(['accounts' => viewOnly(), 'reports' => viewOnly()], 'kofi'))->get('/accounting/receivables')->assertOk()->assertSee('/export/report/receivables', false);
+});
+
+// protects: the party filter on who owes you / who you owe offers every party with a balance, however many there are.
+// fails_when: the list stops at the first 500 by name, so a party past it cannot be picked.
+// no_claim: the filler parties' balances are copied ledger lines, so the ledger check on this page is not meaningful here.
+it('offers every owing party past the first 500 on the ageing filters', function () {
+    $product = Shop::product($this->actor, 'Cement', 500, 1_000);
+    Shop::openingStock($this->actor, $product, 10_000, 5_000, $this->today);
+    $customer = Shop::customer($this->actor, 'Zz Ama');
+    Shop::sell($this->actor, [[$product, 1_000]], [], ['customerId' => $customer]);
+    $supplier = Shop::supplier($this->actor, 'Zz Depot');
+    Shop::purchase($this->actor, $supplier, [[$product, 1_000, 500]]);
+
+    foreach ([['customers', 'customer_id', $customer, Receivables::class], ['suppliers', 'supplier_id', $supplier, Payables::class]] as [$table, $column, $last, $page]) {
+        $line = (array) DB::table('journal_lines')->where($column, $last)->orderBy('id')->first();
+        $now = now();
+        foreach (range(1, 510) as $n) {
+            $id = DB::table($table)->insertGetId(['name' => sprintf('Aa filler %03d', $n), 'created_at' => $now, 'updated_at' => $now]);
+            DB::table('journal_lines')->insert([...array_diff_key($line, ['id' => true]), 'line_no' => 100 + $n, $column => $id]);
+        }
+
+        accountingAs($this->ownerId, $page)->assertSeeHtml('<option value="'.$last.'"');
+    }
 });

@@ -223,6 +223,13 @@ it('pages through every payment of a customer, so one past the newest 100 can st
     $page->call('olderPayments')->assertSee('Showing 101–101 of 101 payments')->assertSee($oldest->payment_no)
         ->set("voidReasons.{$oldest->id}", 'Entered twice')->call('voidPayment', $oldest->id)->assertHasNoErrors();
     expect(DB::table('customer_payments')->where('id', $oldest->id)->value('status'))->toBe('VOIDED');
+    customersAs($this->ownerId, Show::class, ['id' => $customer], ['paymentsPage' => '2'])->assertSee('Showing 101–101 of 101 payments')->assertSee($oldest->payment_no)
+        ->call('newerPayments')->assertSee('Showing 1–100 of 101 payments');
+    customersAs($this->ownerId, Show::class, ['id' => $customer], ['paymentsPage' => '999'])->assertSee('Showing 101–101 of 101 payments');
+    foreach (['abc', '-1', ['2']] as $nonsense) {
+        customersAs($this->ownerId, Show::class, ['id' => $customer], ['paymentsPage' => $nonsense])->assertOk()->assertSee('Showing 1–100 of 101 payments')
+            ->call('olderPayments')->assertSee('Showing 101–101 of 101 payments');
+    }
 });
 
 it('pages through every sale of a customer, so one past the newest 100 can still be opened', function () {
@@ -240,4 +247,13 @@ it('pages through every sale of a customer, so one past the newest 100 can still
     $page->call('olderSales')->call('olderSales')->assertSee('Showing 101–101 of 101 sales')
         ->assertSee("/sales/{$oldest->id}\"", false)->assertSee($oldest->receipt_no)
         ->call('newerSales')->assertSee('Showing 1–100 of 101 sales');
+
+    // The page is in the address, so Back from a sale returns to it; past the end is the last page.
+    customersAs($this->ownerId, Show::class, ['id' => $customer], ['salesPage' => '2'])->assertSee('Showing 101–101 of 101 sales')->assertSee($oldest->receipt_no)
+        ->call('newerSales')->assertSee('Showing 1–100 of 101 sales');
+    customersAs($this->ownerId, Show::class, ['id' => $customer], ['salesPage' => '999'])->assertSee('Showing 101–101 of 101 sales');
+    // A hand-typed nonsense page is page 1, never an error.
+    foreach (['abc', '0', '-3', '2.5', '', ['2'], '{"a":2}'] as $nonsense) {
+        customersAs($this->ownerId, Show::class, ['id' => $customer], ['salesPage' => $nonsense])->assertOk()->assertSee('Showing 1–100 of 101 sales');
+    }
 });

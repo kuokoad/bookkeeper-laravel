@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 
 /**
@@ -53,32 +54,34 @@ final class Show extends Component
 
     private const SALES_PAGE_SIZE = 100;
 
-    /** Which page of payments is on screen, newest first: past the newest 100 they can still be found and voided. */
+    /** Which page of payments is on screen, newest first: past the newest 100 they can still be found and voided. In the address, so Back returns to it. Read it through Filters::pageFromUrl (the address can hold anything); never history: true, whose Back would set this locked page and throw. */
     #[Locked]
-    public int $paymentsPage = 1;
+    #[Url(except: 1)]
+    public mixed $paymentsPage = 1;
 
-    /** Which page of sales is on screen, newest first: past the newest 100 they can still be found. */
+    /** Which page of sales is on screen, newest first: past the newest 100 they can still be found. In the address, so Back returns to it. Read it through Filters::pageFromUrl (the address can hold anything); never history: true, whose Back would set this locked page and throw. */
     #[Locked]
-    public int $salesPage = 1;
+    #[Url(except: 1)]
+    public mixed $salesPage = 1;
 
     public function olderSales(): void
     {
-        $this->salesPage++;
+        $this->salesPage = Filters::pageFromUrl($this->salesPage) + 1;
     }
 
     public function newerSales(): void
     {
-        $this->salesPage = max(1, $this->salesPage - 1);
+        $this->salesPage = max(1, Filters::pageFromUrl($this->salesPage) - 1);
     }
 
     public function olderPayments(): void
     {
-        $this->paymentsPage++;
+        $this->paymentsPage = Filters::pageFromUrl($this->paymentsPage) + 1;
     }
 
     public function newerPayments(): void
     {
-        $this->paymentsPage = max(1, $this->paymentsPage - 1);
+        $this->paymentsPage = max(1, Filters::pageFromUrl($this->paymentsPage) - 1);
     }
 
     public function mount(int $id): void
@@ -182,10 +185,10 @@ final class Show extends Component
     {
         $customer = $this->customer();
         $salesTotal = SaleService::countSales(['customerId' => $this->customerId]);
-        $this->salesPage = Filters::clampPage($this->salesPage, $salesTotal, self::SALES_PAGE_SIZE);
+        $this->salesPage = Filters::clampPage(Filters::pageFromUrl($this->salesPage), $salesTotal, self::SALES_PAGE_SIZE);
         $sales = SaleService::listSales(['customerId' => $this->customerId, 'limit' => self::SALES_PAGE_SIZE, 'offset' => ($this->salesPage - 1) * self::SALES_PAGE_SIZE]);
         $paymentsTotal = CustomerPaymentService::countCustomerPayments($this->customerId);
-        $this->paymentsPage = Filters::clampPage($this->paymentsPage, $paymentsTotal, self::PAYMENTS_PAGE_SIZE);
+        $this->paymentsPage = Filters::clampPage(Filters::pageFromUrl($this->paymentsPage), $paymentsTotal, self::PAYMENTS_PAGE_SIZE);
         $payments = CustomerPaymentService::listCustomerPayments($this->customerId, self::PAYMENTS_PAGE_SIZE, ($this->paymentsPage - 1) * self::PAYMENTS_PAGE_SIZE);
 
         return view('livewire.customers.show', [

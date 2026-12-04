@@ -434,8 +434,11 @@ final class Create extends Component
             default => null,
         };
 
+        // Every active supplier, not the first page of the list screen, with what the shop owes each.
+        $owed = SupplierService::getAllSupplierBalances();
+
         return view('livewire.purchases.create', [
-            'suppliers' => SupplierService::listSuppliers(),
+            'suppliers' => array_map(fn (array $s): array => [...$s, 'balance' => $owed[$s['id']] ?? 0], SupplierService::listSupplierOptions()),
             'products' => $this->products,
             'accounts' => PaymentAccountService::listPaymentAccounts(),
             'currency' => $settings->currency_code ?? 'GHS',

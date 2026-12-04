@@ -202,3 +202,23 @@ it('offers every active product past the first 500, at its catalog cost', functi
         ->set('rows.0.productId', (string) $last)
         ->assertSet('rows.0.unitCost', '60.00');
 });
+
+// protects: a purchase can be recorded from any active supplier, however many there are, with what the shop owes each.
+// fails_when: the supplier list stops at the first 200 by name, so a supplier past it cannot be picked; it offers archived suppliers; or the owed figure is lost.
+// no_claim: the filler suppliers are written straight to the table; how they are created is covered elsewhere.
+it('offers every active supplier past the first 200, with what is owed', function () {
+    $now = now();
+    $rows = [];
+    foreach (range(1, 210) as $n) {
+        $rows[] = ['name' => sprintf('Aa filler %03d', $n), 'is_active' => true, 'created_at' => $now, 'updated_at' => $now];
+    }
+    DB::table('suppliers')->insert($rows);
+    $last = Shop::supplier($this->actor, 'Zz Depot');
+    Shop::purchase($this->actor, $last, [[$this->rice, 2_000, 5_000]]);
+    SupplierService::setSupplierActive(Shop::supplier($this->actor, 'Zz archived'), false, $this->actor);
+
+    Livewire::actingAs(User::query()->findOrFail($this->ownerId))->test(Create::class)
+        ->assertSeeHtml('<option value="'.$last.'">Zz Depot — owed 100.00</option>')
+        ->assertSeeHtml('<option value="'.$this->other.'">Kumasi Wholesale</option>')
+        ->assertDontSee('Zz archived');
+});

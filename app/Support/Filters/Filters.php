@@ -189,6 +189,12 @@ final class Filters
         return ['page' => $page, 'pageSize' => $size, 'offset' => ($page - 1) * $size];
     }
 
+    /** A pager page Livewire took from the address, where anything can arrive (a word, a list, a fraction): anything but a whole number 1 or more is page 1. */
+    public static function pageFromUrl(mixed $value): int
+    {
+        return self::parsePage(is_int($value) || is_string($value) ? (string) $value : null)['page'];
+    }
+
     /** The page a result set can actually show: past the end is the last page, below 1 (a forged Livewire page) is page 1. */
     public static function clampPage(int $page, int $total, int $pageSize): int
     {

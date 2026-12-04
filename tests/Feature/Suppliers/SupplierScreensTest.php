@@ -340,6 +340,8 @@ it('pages through every payment to a supplier, so one past the newest 100 can st
     $page->call('olderPayments')->assertSee('Showing 101–101 of 101 payments')->assertSee($oldest->payment_no)
         ->set("voidReasons.{$oldest->id}", 'Entered twice')->call('voidPayment', $oldest->id)->assertHasNoErrors();
     expect(DB::table('supplier_payments')->where('id', $oldest->id)->value('status'))->toBe('VOIDED');
+    Livewire::withQueryParams(['paymentsPage' => '2'])->actingAs(User::query()->findOrFail($this->ownerId))->test(Show::class, ['id' => (string) $this->supplierId])
+        ->assertSee('Showing 101–101 of 101 payments')->assertSee($oldest->payment_no);
 });
 
 it('pages through every purchase from a supplier, so one past the newest 100 can still be opened', function () {
@@ -355,4 +357,13 @@ it('pages through every purchase from a supplier, so one past the newest 100 can
     $page->call('olderPurchases')->call('olderPurchases')->assertSee('Showing 101–101 of 101 purchases')
         ->assertSee("/purchases/{$oldest->id}\"", false)->assertSee($oldest->purchase_no)
         ->call('newerPurchases')->assertSee('Showing 1–100 of 101 purchases');
+
+    // The page is in the address, so Back from a purchase returns to it; nonsense is page 1.
+    $owner = User::query()->findOrFail($this->ownerId);
+    Livewire::withQueryParams(['purchasesPage' => '2'])->actingAs($owner)->test(Show::class, ['id' => (string) $this->supplierId])
+        ->assertSee('Showing 101–101 of 101 purchases')->assertSee($oldest->purchase_no);
+    foreach (['abc', '-1', ['2']] as $nonsense) {
+        Livewire::withQueryParams(['purchasesPage' => $nonsense])->actingAs($owner)->test(Show::class, ['id' => (string) $this->supplierId])
+            ->assertOk()->assertSee('Showing 1–100 of 101 purchases');
+    }
 });

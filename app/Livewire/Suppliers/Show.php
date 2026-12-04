@@ -18,6 +18,7 @@ use App\Support\Filters\Filters;
 use Illuminate\View\View;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 
 /**
@@ -50,32 +51,34 @@ final class Show extends Component
 
     private const PURCHASES_PAGE_SIZE = 100;
 
-    /** Which page of payments is on screen, newest first: past the newest 100 they can still be found and voided. */
+    /** Which page of payments is on screen, newest first: past the newest 100 they can still be found and voided. In the address, so Back returns to it. */
     #[Locked]
-    public int $paymentsPage = 1;
+    #[Url(except: 1)]
+    public mixed $paymentsPage = 1;
 
-    /** Which page of purchases is on screen, newest first: past the newest 100 they can still be found. */
+    /** Which page of purchases is on screen, newest first: past the newest 100 they can still be found. In the address, so Back returns to it. */
     #[Locked]
-    public int $purchasesPage = 1;
+    #[Url(except: 1)]
+    public mixed $purchasesPage = 1;
 
     public function olderPurchases(): void
     {
-        $this->purchasesPage++;
+        $this->purchasesPage = Filters::pageFromUrl($this->purchasesPage) + 1;
     }
 
     public function newerPurchases(): void
     {
-        $this->purchasesPage = max(1, $this->purchasesPage - 1);
+        $this->purchasesPage = max(1, Filters::pageFromUrl($this->purchasesPage) - 1);
     }
 
     public function olderPayments(): void
     {
-        $this->paymentsPage++;
+        $this->paymentsPage = Filters::pageFromUrl($this->paymentsPage) + 1;
     }
 
     public function newerPayments(): void
     {
-        $this->paymentsPage = max(1, $this->paymentsPage - 1);
+        $this->paymentsPage = max(1, Filters::pageFromUrl($this->paymentsPage) - 1);
     }
 
     public function mount(string $id): void
@@ -183,10 +186,10 @@ final class Show extends Component
     {
         $supplier = SupplierService::getSupplier($this->supplierId);
         $purchasesTotal = PurchaseService::countPurchases(['supplierId' => $this->supplierId]);
-        $this->purchasesPage = Filters::clampPage($this->purchasesPage, $purchasesTotal, self::PURCHASES_PAGE_SIZE);
+        $this->purchasesPage = Filters::clampPage(Filters::pageFromUrl($this->purchasesPage), $purchasesTotal, self::PURCHASES_PAGE_SIZE);
         $purchases = PurchaseService::listPurchases(['supplierId' => $this->supplierId, 'limit' => self::PURCHASES_PAGE_SIZE, 'offset' => ($this->purchasesPage - 1) * self::PURCHASES_PAGE_SIZE]);
         $paymentsTotal = SupplierPaymentService::countSupplierPayments($this->supplierId);
-        $this->paymentsPage = Filters::clampPage($this->paymentsPage, $paymentsTotal, self::PAYMENTS_PAGE_SIZE);
+        $this->paymentsPage = Filters::clampPage(Filters::pageFromUrl($this->paymentsPage), $paymentsTotal, self::PAYMENTS_PAGE_SIZE);
         $payments = SupplierPaymentService::listSupplierPayments($this->supplierId, self::PAYMENTS_PAGE_SIZE, ($this->paymentsPage - 1) * self::PAYMENTS_PAGE_SIZE);
 
         return view('livewire.suppliers.show', [

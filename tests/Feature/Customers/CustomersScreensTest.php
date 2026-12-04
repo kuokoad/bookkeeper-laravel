@@ -224,3 +224,20 @@ it('pages through every payment of a customer, so one past the newest 100 can st
         ->set("voidReasons.{$oldest->id}", 'Entered twice')->call('voidPayment', $oldest->id)->assertHasNoErrors();
     expect(DB::table('customer_payments')->where('id', $oldest->id)->value('status'))->toBe('VOIDED');
 });
+
+it('pages through every sale of a customer, so one past the newest 100 can still be opened', function () {
+    $rice = Shop::product($this->actor, 'Rice 5kg', 500, 1000);
+    Shop::openingStock($this->actor, $rice, 200_000, 100_000, '2026-01-01');
+    $customer = Shop::customer($this->actor, 'Adwoa Mensah');
+    for ($i = 0; $i < 101; $i++) {
+        Shop::sell($this->actor, [[$rice, 1_000]], [], ['businessDate' => $this->today, 'customerId' => $customer]);
+    }
+    $oldest = DB::table('sales')->orderBy('id')->first();
+
+    $page = customersAs($this->ownerId, Show::class, ['id' => $customer])
+        ->assertSee('Showing 1–100 of 101 sales')->assertDontSee("/sales/{$oldest->id}\"", false);
+    expect(fn () => $page->set('salesPage', 2))->toThrow(CannotUpdateLockedPropertyException::class);
+    $page->call('olderSales')->call('olderSales')->assertSee('Showing 101–101 of 101 sales')
+        ->assertSee("/sales/{$oldest->id}\"", false)->assertSee($oldest->receipt_no)
+        ->call('newerSales')->assertSee('Showing 1–100 of 101 sales');
+});

@@ -18,6 +18,7 @@ use App\Services\SupplierService;
 use App\Support\Clock;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
 use Tests\Support\Shop;
 
@@ -339,4 +340,19 @@ it('pages through every payment to a supplier, so one past the newest 100 can st
     $page->call('olderPayments')->assertSee('Showing 101–101 of 101 payments')->assertSee($oldest->payment_no)
         ->set("voidReasons.{$oldest->id}", 'Entered twice')->call('voidPayment', $oldest->id)->assertHasNoErrors();
     expect(DB::table('supplier_payments')->where('id', $oldest->id)->value('status'))->toBe('VOIDED');
+});
+
+it('pages through every purchase from a supplier, so one past the newest 100 can still be opened', function () {
+    $product = Shop::product($this->actor, 'Sugar 1kg', 1_000, 1_500);
+    for ($i = 0; $i < 100; $i++) {
+        Shop::purchase($this->actor, $this->supplierId, [[$product, 1_000, 1_000]]);
+    }
+    $oldest = DB::table('purchases')->where('supplier_id', $this->supplierId)->orderBy('id')->first();
+
+    $page = Livewire::actingAs(User::query()->findOrFail($this->ownerId))->test(Show::class, ['id' => (string) $this->supplierId])
+        ->assertSee('Showing 1–100 of 101 purchases')->assertDontSee("/purchases/{$oldest->id}\"", false);
+    expect(fn () => $page->set('purchasesPage', 2))->toThrow(CannotUpdateLockedPropertyException::class);
+    $page->call('olderPurchases')->call('olderPurchases')->assertSee('Showing 101–101 of 101 purchases')
+        ->assertSee("/purchases/{$oldest->id}\"", false)->assertSee($oldest->purchase_no)
+        ->call('newerPurchases')->assertSee('Showing 1–100 of 101 purchases');
 });

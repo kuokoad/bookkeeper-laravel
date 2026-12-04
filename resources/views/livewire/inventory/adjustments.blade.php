@@ -42,6 +42,7 @@
                 </tr>
             @endforeach
         </x-table>
+        <x-pagination :list="$list" :total="$total" noun="adjustment" />
     @endif
 
     <p class="mt-4 text-xs text-content-subtle">

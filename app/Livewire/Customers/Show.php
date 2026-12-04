@@ -49,6 +49,22 @@ final class Show extends Component
     /** @var array<int|string, string> reason typed against each payment row */
     public array $voidReasons = [];
 
+    private const PAYMENTS_PAGE_SIZE = 100;
+
+    /** Which page of payments is on screen, newest first: past the newest 100 they can still be found and voided. */
+    #[Locked]
+    public int $paymentsPage = 1;
+
+    public function olderPayments(): void
+    {
+        $this->paymentsPage++;
+    }
+
+    public function newerPayments(): void
+    {
+        $this->paymentsPage = max(1, $this->paymentsPage - 1);
+    }
+
     public function mount(int $id): void
     {
         $this->customerId = $id;
@@ -150,13 +166,17 @@ final class Show extends Component
     {
         $customer = $this->customer();
         $sales = SaleService::listSales(['customerId' => $this->customerId, 'limit' => 100]);
-        $payments = CustomerPaymentService::listCustomerPayments($this->customerId, 100);
+        $paymentsTotal = CustomerPaymentService::countCustomerPayments($this->customerId);
+        $this->paymentsPage = Filters::clampPage($this->paymentsPage, $paymentsTotal, self::PAYMENTS_PAGE_SIZE);
+        $payments = CustomerPaymentService::listCustomerPayments($this->customerId, self::PAYMENTS_PAGE_SIZE, ($this->paymentsPage - 1) * self::PAYMENTS_PAGE_SIZE);
 
         return view('livewire.customers.show', [
             'customer' => $customer,
             'currency' => SettingsService::get()->currency_code ?? 'GHS',
             'sales' => $sales,
             'payments' => $payments,
+            'paymentsTotal' => $paymentsTotal,
+            'paymentsList' => ['page' => $this->paymentsPage, 'pageSize' => self::PAYMENTS_PAGE_SIZE],
             'openSales' => CustomerPaymentService::getOpenSales($this->customerId),
             ...CustomerService::getActivityTotals($this->customerId),
             'accounts' => PaymentAccountService::listPaymentAccounts(),

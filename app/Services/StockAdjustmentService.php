@@ -578,6 +578,12 @@ final class StockAdjustmentService
 
     // --- reads --------------------------------------------------------------
 
+    /** How many adjustments listStockAdjustments pages through. */
+    public static function countStockAdjustments(): int
+    {
+        return DB::table('stock_adjustments')->count();
+    }
+
     /** @return list<object> */
     public static function listStockAdjustments(int $limit = 50, int $offset = 0): array
     {

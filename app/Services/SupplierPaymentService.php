@@ -251,14 +251,20 @@ final class SupplierPaymentService
 
     // --- reads --------------------------------------------------------------
 
-    /** @return list<array> */
+    /** How many payments listSupplierPayments pages through for this supplier. */
+    public static function countSupplierPayments(int $supplierId): int
+    {
+        return DB::table('supplier_payments')->where('supplier_payments.supplier_id', $supplierId)->count();
+    }
+
     /** Whether a payment is this supplier's, however old: the supplier page voids only its own. */
     public static function paymentBelongsToSupplier(int $paymentId, int $supplierId): bool
     {
         return DB::table('supplier_payments')->where('supplier_payments.id', $paymentId)->where('supplier_payments.supplier_id', $supplierId)->exists();
     }
 
-    public static function listSupplierPayments(?int $supplierId = null, int $limit = 100): array
+    /** @return list<array> */
+    public static function listSupplierPayments(?int $supplierId = null, int $limit = 100, int $offset = 0): array
     {
         $q = DB::table('supplier_payments')
             ->join('suppliers', 'suppliers.id', '=', 'supplier_payments.supplier_id')
@@ -268,7 +274,7 @@ final class SupplierPaymentService
         }
 
         return $q->orderByDesc('supplier_payments.occurred_at')->orderByDesc('supplier_payments.id')
-            ->limit(min($limit, 500))
+            ->limit(min($limit, 500))->offset($offset)
             ->get([
                 'supplier_payments.id', 'supplier_payments.payment_no', 'supplier_payments.supplier_id', 'suppliers.name AS supplier_name',
                 'supplier_payments.business_date', 'supplier_payments.occurred_at', 'supplier_payments.amount_minor',

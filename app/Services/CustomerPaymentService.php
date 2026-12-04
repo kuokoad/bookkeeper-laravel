@@ -248,14 +248,20 @@ final class CustomerPaymentService
 
     // --- reads --------------------------------------------------------------
 
-    /** @return list<array> */
+    /** How many payments listCustomerPayments pages through for this customer. */
+    public static function countCustomerPayments(int $customerId): int
+    {
+        return DB::table('customer_payments')->where('customer_payments.customer_id', $customerId)->count();
+    }
+
     /** Whether a payment is this customer's, however old: the customer page voids only its own. */
     public static function paymentBelongsToCustomer(int $paymentId, int $customerId): bool
     {
         return DB::table('customer_payments')->where('customer_payments.id', $paymentId)->where('customer_payments.customer_id', $customerId)->exists();
     }
 
-    public static function listCustomerPayments(?int $customerId = null, int $limit = 100): array
+    /** @return list<array> */
+    public static function listCustomerPayments(?int $customerId = null, int $limit = 100, int $offset = 0): array
     {
         $q = DB::table('customer_payments')
             ->join('customers', 'customers.id', '=', 'customer_payments.customer_id')
@@ -265,7 +271,7 @@ final class CustomerPaymentService
         }
 
         return $q->orderByDesc('customer_payments.occurred_at')->orderByDesc('customer_payments.id')
-            ->limit(min($limit, 500))
+            ->limit(min($limit, 500))->offset($offset)
             ->get([
                 'customer_payments.id', 'customer_payments.payment_no', 'customer_payments.customer_id', 'customers.name AS customer_name',
                 'customer_payments.business_date', 'customer_payments.occurred_at', 'customer_payments.amount_minor',

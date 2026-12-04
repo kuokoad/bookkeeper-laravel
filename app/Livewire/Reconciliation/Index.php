@@ -15,6 +15,7 @@ use App\Support\Filters\Filters;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
@@ -47,6 +48,7 @@ final class Index extends Component
     private const HISTORY_PAGE_SIZE = 100;
 
     /** Which page of past counts is on screen, newest first. */
+    #[Locked]
     public int $historyPage = 1;
 
     public function olderCounts(): void

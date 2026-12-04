@@ -163,7 +163,11 @@ describe('pagination', function () {
         expect(Filters::clampPage(4, 27, 50))->toBe(1)
             ->and(Filters::clampPage(4, 260, 50))->toBe(4)
             ->and(Filters::clampPage(9, 260, 50))->toBe(6)
-            ->and(Filters::clampPage(1, 0, 50))->toBe(1);
+            ->and(Filters::clampPage(1, 0, 50))->toBe(1)
+            // A page sent from the browser below 1 is page 1, not a negative offset.
+            ->and(Filters::clampPage(0, 260, 50))->toBe(1)
+            ->and(Filters::clampPage(-5, 260, 50))->toBe(1)
+            ->and(Filters::clampPage(PHP_INT_MIN, 260, 50))->toBe(1);
     });
 });
 

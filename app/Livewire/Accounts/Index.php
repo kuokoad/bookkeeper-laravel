@@ -18,6 +18,7 @@ use App\Support\Clock;
 use App\Support\Filters\Filters;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
@@ -71,6 +72,7 @@ final class Index extends Component
     private const OWNER_MONEY_PAGE_SIZE = 20;
 
     /** Which page of owner money is on screen, newest first. */
+    #[Locked]
     public int $ownerMoneyPage = 1;
 
     public function olderOwnerMoney(): void

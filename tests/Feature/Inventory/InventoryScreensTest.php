@@ -160,4 +160,7 @@ it('pages through every stock adjustment, so the oldest past the newest 100 can 
     signedIn($this->ownerId)->get('/inventory/adjustments?page=2')->assertOk()
         ->assertSee('Showing 101–101 of 101 adjustments')->assertSee($oldest)
         ->assertSee("/inventory/adjustments/{$this->opening['adjustmentId']}");
+    // Past the end is the last page; junk is the first.
+    signedIn($this->ownerId)->get('/inventory/adjustments?page=999')->assertOk()->assertSee('Showing 101–101 of 101 adjustments');
+    signedIn($this->ownerId)->get('/inventory/adjustments?page=abc')->assertOk()->assertSee('Showing 1–100 of 101 adjustments');
 });

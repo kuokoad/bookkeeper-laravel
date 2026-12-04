@@ -251,7 +251,6 @@ final class SupplierPaymentService
 
     // --- reads --------------------------------------------------------------
 
-    /** @return list<array> */
     /** How many payments listSupplierPayments pages through for this supplier. */
     public static function countSupplierPayments(int $supplierId): int
     {
@@ -264,6 +263,7 @@ final class SupplierPaymentService
         return DB::table('supplier_payments')->where('supplier_payments.id', $paymentId)->where('supplier_payments.supplier_id', $supplierId)->exists();
     }
 
+    /** @return list<array> */
     public static function listSupplierPayments(?int $supplierId = null, int $limit = 100, int $offset = 0): array
     {
         $q = DB::table('supplier_payments')

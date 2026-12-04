@@ -18,6 +18,7 @@ use App\Support\Clock;
 use App\View\Format;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Support\Facades\DB;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
 use Tests\Support\Shop;
 
@@ -214,6 +215,11 @@ it('pages through every payment of a customer, so one past the newest 100 can st
 
     $page = customersAs($this->ownerId, Show::class, ['id' => $customer])
         ->assertSee('Showing 1–100 of 101 payments')->assertDontSee($oldest->payment_no);
+    // The page moves only through Older and Newer: a page sent from the browser is refused.
+    expect(fn () => $page->set('paymentsPage', PHP_INT_MAX))->toThrow(CannotUpdateLockedPropertyException::class);
+    // Older past the end stays on the last page; Newer past the start stays on the first.
+    $page->call('olderPayments')->call('olderPayments')->assertSee('Showing 101–101 of 101 payments')
+        ->call('newerPayments')->call('newerPayments')->assertSee('Showing 1–100 of 101 payments');
     $page->call('olderPayments')->assertSee('Showing 101–101 of 101 payments')->assertSee($oldest->payment_no)
         ->set("voidReasons.{$oldest->id}", 'Entered twice')->call('voidPayment', $oldest->id)->assertHasNoErrors();
     expect(DB::table('customer_payments')->where('id', $oldest->id)->value('status'))->toBe('VOIDED');

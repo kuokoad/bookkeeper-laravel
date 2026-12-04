@@ -333,6 +333,9 @@ it('pages through every payment to a supplier, so one past the newest 100 can st
 
     $page = Livewire::actingAs(User::query()->findOrFail($this->ownerId))->test(Show::class, ['id' => (string) $this->supplierId])
         ->assertSee('Showing 1–100 of 101 payments')->assertDontSee($oldest->payment_no);
+    // Older past the end stays on the last page; Newer past the start stays on the first.
+    $page->call('olderPayments')->call('olderPayments')->assertSee('Showing 101–101 of 101 payments')
+        ->call('newerPayments')->call('newerPayments')->assertSee('Showing 1–100 of 101 payments');
     $page->call('olderPayments')->assertSee('Showing 101–101 of 101 payments')->assertSee($oldest->payment_no)
         ->set("voidReasons.{$oldest->id}", 'Entered twice')->call('voidPayment', $oldest->id)->assertHasNoErrors();
     expect(DB::table('supplier_payments')->where('id', $oldest->id)->value('status'))->toBe('VOIDED');

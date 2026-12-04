@@ -248,7 +248,6 @@ final class CustomerPaymentService
 
     // --- reads --------------------------------------------------------------
 
-    /** @return list<array> */
     /** How many payments listCustomerPayments pages through for this customer. */
     public static function countCustomerPayments(int $customerId): int
     {
@@ -261,6 +260,7 @@ final class CustomerPaymentService
         return DB::table('customer_payments')->where('customer_payments.id', $paymentId)->where('customer_payments.customer_id', $customerId)->exists();
     }
 
+    /** @return list<array> */
     public static function listCustomerPayments(?int $customerId = null, int $limit = 100, int $offset = 0): array
     {
         $q = DB::table('customer_payments')

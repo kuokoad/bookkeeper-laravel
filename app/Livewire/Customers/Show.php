@@ -52,6 +52,7 @@ final class Show extends Component
     private const PAYMENTS_PAGE_SIZE = 100;
 
     /** Which page of payments is on screen, newest first: past the newest 100 they can still be found and voided. */
+    #[Locked]
     public int $paymentsPage = 1;
 
     public function olderPayments(): void

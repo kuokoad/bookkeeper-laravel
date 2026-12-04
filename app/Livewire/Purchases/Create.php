@@ -80,6 +80,10 @@ final class Create extends Component
     #[Locked]
     public string $editingNo = '';
 
+    /** The supplier of the purchase being edited, as loaded: kept in the list even if archived since, and even after another is picked. */
+    #[Locked]
+    public ?int $editingSupplierId = null;
+
     public string $editReason = '';
 
     public function mount(?string $id = null): void
@@ -119,6 +123,7 @@ final class Create extends Component
         $this->correctingNo = '';
         $this->editingId = $purchaseId;
         $this->editingNo = $p['purchaseNo'];
+        $this->editingSupplierId = (int) $p['supplierId'];
         // This form takes one payment; a split one would be lost on save.
         if (count($p['tenders']) > 1) {
             $this->addError('form', "{$p['purchaseNo']} was paid from more than one account, which this form cannot show, so it cannot be edited here. Use \"Correct this purchase\" instead.");
@@ -439,8 +444,8 @@ final class Create extends Component
         $suppliers = SupplierService::listSupplierOptions();
         // An edit keeps its own supplier, archived since (PurchaseService allows it); without it the select shows
         // "Choose a supplier…" and the owner may move the payable. A correction is a new purchase and refuses one.
-        if ($this->editingId !== null && $this->supplierId !== '' && ! in_array((int) $this->supplierId, array_column($suppliers, 'id'), true)) {
-            $own = SupplierService::getSupplier((int) $this->supplierId);
+        if ($this->editingSupplierId !== null && ! in_array($this->editingSupplierId, array_column($suppliers, 'id'), true)) {
+            $own = SupplierService::getSupplier($this->editingSupplierId);
             $suppliers[] = ['id' => $own['id'], 'name' => $own['name'], 'isActive' => $own['isActive']];
         }
 

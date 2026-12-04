@@ -522,7 +522,8 @@ final class Pos extends Component
         // An edited sale keeps its own customer, archived since: a list without them
         // would show "Walk-in" and drop them on save.
         if ($this->editingId !== null && $this->customerId !== '' && ! in_array((int) $this->customerId, array_column($customers, 'id'), true)) {
-            $customers[] = CustomerService::getCustomer((int) $this->customerId);
+            $own = CustomerService::getCustomer((int) $this->customerId);
+            $customers[] = ['id' => $own['id'], 'name' => $own['name'], 'isActive' => $own['isActive'], 'balance' => $own['balance']];
         }
 
         return $customers;

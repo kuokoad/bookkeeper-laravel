@@ -224,7 +224,7 @@ it('offers every active supplier past the first 200, with what is owed', functio
 });
 
 // protects: editing a purchase keeps its own supplier on screen after that supplier is archived, so the payable is not moved by mistake.
-// fails_when: the edit form lists only active suppliers, so the select falls back to "Choose a supplier…"; or a correction (a new purchase) offers the archived supplier.
+// fails_when: the edit form lists only active suppliers, so the select falls back to "Choose a supplier…"; the archived supplier drops out once another is picked; or a correction (a new purchase) offers the archived supplier.
 // no_claim: saving the edit with an archived supplier is covered by the PurchaseService tests.
 it('keeps the archived supplier of a purchase being edited in the supplier list', function () {
     SupplierService::setSupplierActive($this->other, false, $this->actor);
@@ -232,7 +232,10 @@ it('keeps the archived supplier of a purchase being edited in the supplier list'
 
     Livewire::actingAs($owner)->test(Create::class, ['id' => (string) $this->paid['purchaseId']])
         ->assertSet('supplierId', (string) $this->other)
-        ->assertSeeHtml('<option value="'.$this->other.'">Kumasi Wholesale</option>');
+        ->assertSeeHtml('<option value="'.$this->other.'">Kumasi Wholesale</option>')
+        // Picking another supplier, or none, must not lose the way back.
+        ->set('supplierId', (string) $this->supplierId)->assertSeeHtml('<option value="'.$this->other.'">Kumasi Wholesale</option>')
+        ->set('supplierId', '')->assertSeeHtml('<option value="'.$this->other.'">Kumasi Wholesale</option>');
     Livewire::withQueryParams(['from' => (string) $this->paid['purchaseId']])->actingAs($owner)->test(Create::class)
-        ->assertDontSeeHtml('<option value="'.$this->other.'">');
+        ->assertDontSee('Kumasi Wholesale');
 });

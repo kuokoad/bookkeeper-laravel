@@ -51,9 +51,25 @@ final class Show extends Component
 
     private const PAYMENTS_PAGE_SIZE = 100;
 
+    private const SALES_PAGE_SIZE = 100;
+
     /** Which page of payments is on screen, newest first: past the newest 100 they can still be found and voided. */
     #[Locked]
     public int $paymentsPage = 1;
+
+    /** Which page of sales is on screen, newest first: past the newest 100 they can still be found. */
+    #[Locked]
+    public int $salesPage = 1;
+
+    public function olderSales(): void
+    {
+        $this->salesPage++;
+    }
+
+    public function newerSales(): void
+    {
+        $this->salesPage = max(1, $this->salesPage - 1);
+    }
 
     public function olderPayments(): void
     {
@@ -165,7 +181,9 @@ final class Show extends Component
     public function render(): View
     {
         $customer = $this->customer();
-        $sales = SaleService::listSales(['customerId' => $this->customerId, 'limit' => 100]);
+        $salesTotal = SaleService::countSales(['customerId' => $this->customerId]);
+        $this->salesPage = Filters::clampPage($this->salesPage, $salesTotal, self::SALES_PAGE_SIZE);
+        $sales = SaleService::listSales(['customerId' => $this->customerId, 'limit' => self::SALES_PAGE_SIZE, 'offset' => ($this->salesPage - 1) * self::SALES_PAGE_SIZE]);
         $paymentsTotal = CustomerPaymentService::countCustomerPayments($this->customerId);
         $this->paymentsPage = Filters::clampPage($this->paymentsPage, $paymentsTotal, self::PAYMENTS_PAGE_SIZE);
         $payments = CustomerPaymentService::listCustomerPayments($this->customerId, self::PAYMENTS_PAGE_SIZE, ($this->paymentsPage - 1) * self::PAYMENTS_PAGE_SIZE);
@@ -174,6 +192,8 @@ final class Show extends Component
             'customer' => $customer,
             'currency' => SettingsService::get()->currency_code ?? 'GHS',
             'sales' => $sales,
+            'salesTotal' => $salesTotal,
+            'salesList' => ['page' => $this->salesPage, 'pageSize' => self::SALES_PAGE_SIZE],
             'payments' => $payments,
             'paymentsTotal' => $paymentsTotal,
             'paymentsList' => ['page' => $this->paymentsPage, 'pageSize' => self::PAYMENTS_PAGE_SIZE],

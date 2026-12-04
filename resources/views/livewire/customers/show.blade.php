@@ -80,7 +80,8 @@
     @if ($sales === [])
         <x-card class="mb-6"><p class="text-sm text-content-muted">No sales recorded for this customer yet.</p></x-card>
     @else
-        <x-table class="mb-6">
+        <div class="mb-6">
+        <x-table>
             <x-slot:head><x-th>Receipt</x-th><x-th>Date</x-th><x-th numeric>Total</x-th><x-th numeric>Owing</x-th><x-th>Status</x-th></x-slot:head>
             @foreach ($sales as $sale)
                 <tr class="border-b border-line last:border-0" wire:key="sale-{{ $sale['id'] }}">
@@ -106,6 +107,8 @@
                 </tr>
             @endforeach
         </x-table>
+        <x-step-pager :list="$salesList" :total="$salesTotal" noun="sale" newer="newerSales" older="olderSales" />
+        </div>
     @endif
 
     <h2 class="mb-3 text-sm font-semibold text-content">Payments received</h2>

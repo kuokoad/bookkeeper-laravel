@@ -87,7 +87,8 @@
     @if ($purchases === [])
         <x-card class="mb-6"><p class="text-sm text-content-muted">No purchases recorded from this supplier yet.</p></x-card>
     @else
-        <x-table class="mb-6">
+        <div class="mb-6">
+        <x-table>
             <x-slot:head>
                 <x-th>Reference</x-th>
                 <x-th>Date</x-th>
@@ -121,6 +122,8 @@
                 </tr>
             @endforeach
         </x-table>
+        <x-step-pager :list="$purchasesList" :total="$purchasesTotal" noun="purchase" newer="newerPurchases" older="olderPurchases" />
+        </div>
     @endif
 
     <h2 class="mb-3 text-sm font-semibold text-content">Payments made</h2>

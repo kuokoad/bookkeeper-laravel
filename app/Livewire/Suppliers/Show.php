@@ -48,9 +48,25 @@ final class Show extends Component
 
     private const PAYMENTS_PAGE_SIZE = 100;
 
+    private const PURCHASES_PAGE_SIZE = 100;
+
     /** Which page of payments is on screen, newest first: past the newest 100 they can still be found and voided. */
     #[Locked]
     public int $paymentsPage = 1;
+
+    /** Which page of purchases is on screen, newest first: past the newest 100 they can still be found. */
+    #[Locked]
+    public int $purchasesPage = 1;
+
+    public function olderPurchases(): void
+    {
+        $this->purchasesPage++;
+    }
+
+    public function newerPurchases(): void
+    {
+        $this->purchasesPage = max(1, $this->purchasesPage - 1);
+    }
 
     public function olderPayments(): void
     {
@@ -166,7 +182,9 @@ final class Show extends Component
     public function render(): View
     {
         $supplier = SupplierService::getSupplier($this->supplierId);
-        $purchases = PurchaseService::listPurchases(['supplierId' => $this->supplierId, 'limit' => 100]);
+        $purchasesTotal = PurchaseService::countPurchases(['supplierId' => $this->supplierId]);
+        $this->purchasesPage = Filters::clampPage($this->purchasesPage, $purchasesTotal, self::PURCHASES_PAGE_SIZE);
+        $purchases = PurchaseService::listPurchases(['supplierId' => $this->supplierId, 'limit' => self::PURCHASES_PAGE_SIZE, 'offset' => ($this->purchasesPage - 1) * self::PURCHASES_PAGE_SIZE]);
         $paymentsTotal = SupplierPaymentService::countSupplierPayments($this->supplierId);
         $this->paymentsPage = Filters::clampPage($this->paymentsPage, $paymentsTotal, self::PAYMENTS_PAGE_SIZE);
         $payments = SupplierPaymentService::listSupplierPayments($this->supplierId, self::PAYMENTS_PAGE_SIZE, ($this->paymentsPage - 1) * self::PAYMENTS_PAGE_SIZE);
@@ -176,6 +194,8 @@ final class Show extends Component
             'currency' => SettingsService::get()->currency_code ?? 'GHS',
             'opening' => SupplierService::openingDebts($this->supplierId)->first(),
             'purchases' => $purchases,
+            'purchasesTotal' => $purchasesTotal,
+            'purchasesList' => ['page' => $this->purchasesPage, 'pageSize' => self::PURCHASES_PAGE_SIZE],
             'payments' => $payments,
             'paymentsTotal' => $paymentsTotal,
             'paymentsList' => ['page' => $this->paymentsPage, 'pageSize' => self::PAYMENTS_PAGE_SIZE],

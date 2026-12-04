@@ -11,6 +11,7 @@ use App\Domain\BusinessDate;
 use App\Livewire\Sales\Pos;
 use App\Models\User;
 use App\Services\Actor;
+use App\Services\CustomerService;
 use App\Services\SaleService;
 use App\Support\Clock;
 use Illuminate\Support\Facades\DB;
@@ -206,4 +207,23 @@ it('opens as a new invoice from Create Transaction: customer first, saved on cre
     $sale = DB::table('sales')->first();
     expect($sale->invoice_no)->toStartWith('INV-')->and((int) $sale->customer_id)->toBe($adwoa);
     $till->assertSee("GHS 10.00 left on Adwoa Mensah's account.", false)->assertSee('/sales/'.$sale->id.'/invoice');
+});
+
+// protects: a sale can be charged to any active customer, however many there are, with what each owes.
+// fails_when: the customer list stops at the first 200 by name, so a customer past it cannot be picked; it offers archived customers; or the owed figure is lost.
+// no_claim: the filler customers are written straight to the table; how they are created is covered elsewhere.
+it('offers every active customer past the first 200, with what each owes', function () {
+    $now = now();
+    $rows = [];
+    foreach (range(1, 210) as $n) {
+        $rows[] = ['name' => sprintf('Aa filler %03d', $n), 'is_active' => true, 'created_at' => $now, 'updated_at' => $now];
+    }
+    DB::table('customers')->insert($rows);
+    $last = Shop::customer($this->actor, 'Zz Ama');
+    Shop::sell($this->actor, [[$this->rice, 2_000]], [], ['customerId' => $last]);
+    CustomerService::setCustomerActive(Shop::customer($this->actor, 'Zz archived'), false, $this->actor);
+
+    tillAs($this->ownerId)
+        ->assertSeeHtml('<option value="'.$last.'">Zz Ama — owes 20.00</option>')
+        ->assertDontSee('Zz archived');
 });

@@ -508,20 +508,22 @@ final class Pos extends Component
     }
 
     /**
-     * The customer list, as the old till's (200, the service default). Kept between
-     * the requests of one till (so typing in the search does not reload it) and
-     * read again after each sale.
+     * Every active customer by name, with what each owes (the owner dropped the old
+     * till's 200 cap). Kept between the requests of one till (so typing in the search
+     * does not reload it) and read again after each sale.
      *
      * @return list<array<string, mixed>>
      */
     #[Computed(persist: true)]
     public function customers(): array
     {
-        $customers = CustomerService::listCustomers(['limit' => 200]);
-        // An edited sale keeps its own customer, archived since or past the first 200: a list without them
+        $balances = CustomerService::getAllCustomerBalances();
+        $customers = array_map(fn (array $c): array => [...$c, 'balance' => $balances[$c['id']] ?? 0], CustomerService::listCustomerOptions());
+        // An edited sale keeps its own customer, archived since: a list without them
         // would show "Walk-in" and drop them on save.
         if ($this->editingId !== null && $this->customerId !== '' && ! in_array((int) $this->customerId, array_column($customers, 'id'), true)) {
-            $customers[] = CustomerService::getCustomer((int) $this->customerId);
+            $own = CustomerService::getCustomer((int) $this->customerId);
+            $customers[] = ['id' => $own['id'], 'name' => $own['name'], 'isActive' => $own['isActive'], 'balance' => $own['balance']];
         }
 
         return $customers;

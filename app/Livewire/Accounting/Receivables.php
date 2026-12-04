@@ -38,7 +38,6 @@ final class Receivables extends AgeingPage
             'ageing' => LedgerService::getReceivablesAgeing(...),
             'subledger' => CustomerService::getTotalReceivables(...),
             'control' => fn (): int => BalancesService::getAccountBalanceByCode(ChartOfAccounts::ACCOUNTS_RECEIVABLE),
-            'parties' => fn (): array => CustomerService::listCustomerOptions(owingOnly: true),
         ];
     }
 }

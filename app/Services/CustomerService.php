@@ -223,15 +223,12 @@ final class CustomerService
         return $q->count();
     }
 
-    /** Uncapped, by name; owingOnly keeps those with a balance due. @return list<array{id: int, name: string, isActive: bool}> */
-    public static function listCustomerOptions(bool $includeInactive = false, bool $owingOnly = false): array
+    /** @return list<array{id: int, name: string, isActive: bool}> */
+    public static function listCustomerOptions(bool $includeInactive = false): array
     {
         $q = DB::table('customers');
         if (! $includeInactive) {
             $q->where('customers.is_active', true);
-        }
-        if ($owingOnly) {
-            $q->whereRaw(self::BALANCE_SQL.' > 0');
         }
 
         return $q->orderByRaw('LOWER(`customers`.`name`) ASC')->get(['id', 'name', 'is_active'])

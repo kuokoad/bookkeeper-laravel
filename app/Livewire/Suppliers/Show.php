@@ -51,12 +51,12 @@ final class Show extends Component
 
     private const PURCHASES_PAGE_SIZE = 100;
 
-    /** Which page of payments is on screen, newest first: past the newest 100 they can still be found and voided. In the address, so Back returns to it. */
+    /** Which page of payments is on screen, newest first: past the newest 100 they can still be found and voided. In the address, so Back returns to it. Read it through Filters::pageFromUrl (the address can hold anything); never history: true, whose Back would set this locked page and throw. */
     #[Locked]
     #[Url(except: 1)]
     public mixed $paymentsPage = 1;
 
-    /** Which page of purchases is on screen, newest first: past the newest 100 they can still be found. In the address, so Back returns to it. */
+    /** Which page of purchases is on screen, newest first: past the newest 100 they can still be found. In the address, so Back returns to it. Read it through Filters::pageFromUrl (the address can hold anything); never history: true, whose Back would set this locked page and throw. */
     #[Locked]
     #[Url(except: 1)]
     public mixed $purchasesPage = 1;

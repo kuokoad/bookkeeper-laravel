@@ -204,3 +204,17 @@ it('checks payment ownership with one query, so a payment of any age can be void
     customersAs($this->ownerId, Show::class, ['id' => $other])->set("voidReasons.{$payment}", 'Wrong customer')->call('voidPayment', $payment)->assertNotFound();
     expect(CustomerService::getCustomerBalance($customer))->toBe(2_000);
 });
+
+it('pages through every payment of a customer, so one past the newest 100 can still be found and voided', function () {
+    ['customer' => $customer] = owingCustomer($this);
+    for ($i = 0; $i < 101; $i++) {
+        CustomerPaymentService::recordCustomerPayment(['customerId' => $customer, 'businessDate' => $this->today, 'paymentAccountId' => $this->cash, 'amount' => 1], $this->actor);
+    }
+    $oldest = DB::table('customer_payments')->orderBy('id')->first();
+
+    $page = customersAs($this->ownerId, Show::class, ['id' => $customer])
+        ->assertSee('Showing 1–100 of 101 payments')->assertDontSee($oldest->payment_no);
+    $page->call('olderPayments')->assertSee('Showing 101–101 of 101 payments')->assertSee($oldest->payment_no)
+        ->set("voidReasons.{$oldest->id}", 'Entered twice')->call('voidPayment', $oldest->id)->assertHasNoErrors();
+    expect(DB::table('customer_payments')->where('id', $oldest->id)->value('status'))->toBe('VOIDED');
+});

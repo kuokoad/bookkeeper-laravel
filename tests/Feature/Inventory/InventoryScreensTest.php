@@ -145,3 +145,19 @@ it('shows a batch and corrects its date with inventory edit', function () {
 
     expect(DB::table('product_batches')->where('id', $batchId)->value('expiry_date'))->toBe('2027-01-31');
 });
+
+it('pages through every stock adjustment, so the oldest past the newest 100 can still be opened', function () {
+    // Two openings from beforeEach, a third for sugar and 98 one-bag write-offs: 101 in all.
+    $sugar = Shop::product($this->actor, 'Sugar 1kg', 1_000, 1_500);
+    Shop::openingStock($this->actor, $sugar, 100_000, 100_000);
+    for ($i = 0; $i < 98; $i++) {
+        Shop::stockOut($this->actor, $sugar, 1_000);
+    }
+    $oldest = DB::table('stock_adjustments')->where('id', $this->opening['adjustmentId'])->value('adjustment_no');
+
+    signedIn($this->ownerId)->get('/inventory/adjustments')->assertOk()
+        ->assertSee('Showing 1–100 of 101 adjustments')->assertDontSee($oldest);
+    signedIn($this->ownerId)->get('/inventory/adjustments?page=2')->assertOk()
+        ->assertSee('Showing 101–101 of 101 adjustments')->assertSee($oldest)
+        ->assertSee("/inventory/adjustments/{$this->opening['adjustmentId']}");
+});

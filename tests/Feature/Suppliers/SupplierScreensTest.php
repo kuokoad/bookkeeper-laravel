@@ -324,3 +324,16 @@ it('resolves the statement dates it was given and refuses everyone else', functi
     signedIn(staff(['products' => viewOnly()], 'kofi'))->get("/suppliers/{$this->supplierId}/statement")->assertRedirect('/no-access?area=suppliers');
     signedIn($this->ownerId)->get('/suppliers/999999/statement')->assertNotFound();
 });
+
+it('pages through every payment to a supplier, so one past the newest 100 can still be found and voided', function () {
+    for ($i = 0; $i < 101; $i++) {
+        SupplierPaymentService::recordSupplierPayment(['supplierId' => $this->supplierId, 'businessDate' => Clock::today(), 'paymentAccountId' => $this->cash, 'amount' => 1], $this->actor);
+    }
+    $oldest = DB::table('supplier_payments')->orderBy('id')->first();
+
+    $page = Livewire::actingAs(User::query()->findOrFail($this->ownerId))->test(Show::class, ['id' => (string) $this->supplierId])
+        ->assertSee('Showing 1–100 of 101 payments')->assertDontSee($oldest->payment_no);
+    $page->call('olderPayments')->assertSee('Showing 101–101 of 101 payments')->assertSee($oldest->payment_no)
+        ->set("voidReasons.{$oldest->id}", 'Entered twice')->call('voidPayment', $oldest->id)->assertHasNoErrors();
+    expect(DB::table('supplier_payments')->where('id', $oldest->id)->value('status'))->toBe('VOIDED');
+});

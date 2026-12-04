@@ -157,5 +157,6 @@
                 </tr>
             @endforeach
         </x-table>
+        <x-step-pager :list="$paymentsList" :total="$paymentsTotal" noun="payment" newer="newerPayments" older="olderPayments" />
     @endif
 </div>

@@ -38,7 +38,6 @@ final class Payables extends AgeingPage
             'ageing' => LedgerService::getPayablesAgeing(...),
             'subledger' => SupplierService::getTotalPayables(...),
             'control' => fn (): int => BalancesService::getAccountBalanceByCode(ChartOfAccounts::ACCOUNTS_PAYABLE),
-            'parties' => fn (): array => SupplierService::listSupplierOptions(owingOnly: true),
         ];
     }
 }

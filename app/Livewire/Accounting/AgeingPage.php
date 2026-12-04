@@ -52,8 +52,22 @@ abstract class AgeingPage extends Component
             'asAt' => $list['asAt'],
             'partyId' => $list['partyId'],
             'status' => $list['status'],
-            'parties' => $side['parties'](),
+            'parties' => self::partyOptions($all),
             'list' => $list,
         ]);
+    }
+
+    /**
+     * The filter offers exactly the parties the report lists as at its date, by name:
+     * an archived party, a past date or a supplier's credit cannot leave one listed but unpickable.
+     *
+     * @return list<array{id: int, name: string}>
+     */
+    private static function partyOptions(array $all): array
+    {
+        $options = array_map(fn (array $r): array => ['id' => $r['partyId'], 'name' => $r['partyName']], $all);
+        usort($options, fn (array $a, array $b): int => [mb_strtolower($a['name']), $a['id']] <=> [mb_strtolower($b['name']), $b['id']]);
+
+        return $options;
     }
 }

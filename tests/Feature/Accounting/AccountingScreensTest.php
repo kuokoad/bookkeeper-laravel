@@ -16,6 +16,7 @@ use App\Livewire\Accounting\Receivables;
 use App\Livewire\Accounting\TrialBalance;
 use App\Models\User;
 use App\Services\Actor;
+use App\Services\CustomerPaymentService;
 use App\Services\CustomerService;
 use App\Services\PaymentAccountService;
 use App\Services\PeriodLockService;
@@ -235,4 +236,27 @@ it('offers every owing party past the first 500 on the ageing filters', function
 
         accountingAs($this->ownerId, $page)->assertSeeHtml('<option value="'.$last.'"');
     }
+});
+
+// protects: the party filter offers exactly the parties the table lists, as at the date shown.
+// fails_when: the filter is built from today's balance of active parties, so a party listed as at an earlier day
+//             (paid since, then archived) cannot be picked, and one who owes only today is offered for a day they owed nothing.
+// no_claim: a supplier whose credit nets their balance to zero takes the same path (options come from the aged rows) but is not built here.
+it('offers in the ageing filter exactly the parties the table lists as at its date', function () {
+    $rice = Shop::product($this->actor, 'Rice 5kg', 6_000, 10_000, ['unit' => 'bag']);
+    Shop::openingStock($this->actor, $rice, 10_000, 60_000, '2026-01-01');
+    $kojo = Shop::customer($this->actor, 'Kojo Traders');
+    $sale = Shop::sell($this->actor, [[$rice, 1_000]], [], ['businessDate' => '2026-01-05', 'customerId' => $kojo])['saleId'];
+    CustomerPaymentService::recordCustomerPayment([
+        'customerId' => $kojo, 'businessDate' => '2026-01-20', 'paymentAccountId' => Shop::paymentAccount('CASH'), 'amount' => 10_000,
+        'allocations' => [['saleId' => $sale, 'amount' => 10_000]],
+    ], $this->actor);
+    CustomerService::setCustomerActive($kojo, false, $this->actor); // paid in full, so it may be archived
+    $efua = Shop::customer($this->actor, 'Efua Stores');
+    Shop::sell($this->actor, [[$rice, 1_000]], [], ['customerId' => $efua]); // owes only from today
+
+    accountingAs($this->ownerId, Receivables::class, ['asAt' => '2026-01-15'])
+        ->assertSee('Kojo Traders')->assertSeeHtml('<option value="'.$kojo.'"')->assertDontSeeHtml('<option value="'.$efua.'"');
+    accountingAs($this->ownerId, Receivables::class)
+        ->assertSeeHtml('<option value="'.$efua.'"')->assertDontSeeHtml('<option value="'.$kojo.'"');
 });

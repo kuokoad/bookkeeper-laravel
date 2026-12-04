@@ -436,9 +436,16 @@ final class Create extends Component
 
         // Every active supplier, not the first page of the list screen, with what the shop owes each.
         $owed = SupplierService::getAllSupplierBalances();
+        $suppliers = SupplierService::listSupplierOptions();
+        // An edit keeps its own supplier, archived since (PurchaseService allows it); without it the select shows
+        // "Choose a supplier…" and the owner may move the payable. A correction is a new purchase and refuses one.
+        if ($this->editingId !== null && $this->supplierId !== '' && ! in_array((int) $this->supplierId, array_column($suppliers, 'id'), true)) {
+            $own = SupplierService::getSupplier((int) $this->supplierId);
+            $suppliers[] = ['id' => $own['id'], 'name' => $own['name'], 'isActive' => $own['isActive']];
+        }
 
         return view('livewire.purchases.create', [
-            'suppliers' => array_map(fn (array $s): array => [...$s, 'balance' => $owed[$s['id']] ?? 0], SupplierService::listSupplierOptions()),
+            'suppliers' => array_map(fn (array $s): array => [...$s, 'balance' => $owed[$s['id']] ?? 0], $suppliers),
             'products' => $this->products,
             'accounts' => PaymentAccountService::listPaymentAccounts(),
             'currency' => $settings->currency_code ?? 'GHS',

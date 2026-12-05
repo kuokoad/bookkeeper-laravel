@@ -116,7 +116,8 @@ abstract class CashbookPage extends Component
             return;
         }
 
-        $this->back('edited');
+        session()->flash('status', $this->side()['edited']);
+        $this->back();
     }
 
     public function mount(Request $request): void
@@ -129,11 +130,11 @@ abstract class CashbookPage extends Component
         return (Principal::load((int) auth()->id()) ?? abort(403))->actor();
     }
 
-    /** Back to the list as it was filtered, with the old success flag. */
-    protected function back(string $flag): void
+    /** Back to the list as it was filtered, on the page it was on. */
+    protected function back(): void
     {
         $list = ListFilters::parseCashbookFilters($this->params);
-        $this->redirect($this->side()['path'].'?'.http_build_query([...$list['carried'], $flag => '1']));
+        $this->redirect(Filters::withPages($this->side()['path'], ['page' => $list['page']], $list['carried']));
     }
 
     public function void(int $id): void
@@ -156,7 +157,8 @@ abstract class CashbookPage extends Component
             return;
         }
 
-        $this->back('voided');
+        session()->flash('status', $side['voided']);
+        $this->back();
     }
 
     public function addCategory(): void
@@ -216,9 +218,6 @@ abstract class CashbookPage extends Component
             'canVoid' => Gate::allows("{$side['module']}.void"),
             'canEdit' => RoleGuard::actorIsOwner((int) auth()->id()),
             'editHistory' => $this->editId === null ? [] : AuditService::editHistory($side['entity'], $this->editId),
-            'edited' => ($this->params['edited'] ?? null) === '1',
-            'created' => ($this->params['created'] ?? null) === '1',
-            'voided' => ($this->params['voided'] ?? null) === '1',
         ]);
     }
 }

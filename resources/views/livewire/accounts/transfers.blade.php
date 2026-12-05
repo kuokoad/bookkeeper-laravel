@@ -6,13 +6,6 @@
         </x-slot:actions>
     </x-page-header>
 
-    @if ($voided)
-        <x-alert tone="success" class="mb-4">
-            Transfer voided. The original record was kept and a reversing entry posted today, so
-            both balances are back where they were.
-        </x-alert>
-    @endif
-
     @if ($rows === [])
         <x-empty-state title="No transfers yet" description="When you bank cash or move money between accounts, record it from the Accounts page so both balances stay right." />
     @else

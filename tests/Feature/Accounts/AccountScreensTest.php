@@ -120,9 +120,25 @@ it('voids a transfer with a reason', function () {
     $t = TransferService::recordTransfer(['businessDate' => $this->today, 'fromAccountId' => $this->cash, 'toAccountId' => $this->bank, 'amount' => 10_000], $this->actor);
     accountsAs($this->ownerId, Transfers::class)->assertSee($t['transferNo'])
         ->call('void', $t['id'])->assertHasErrors(['reason.'.$t['id'] => 'Give a reason for voiding this.'])
-        ->set('reasons.'.$t['id'], 'Wrong amount')->call('void', $t['id'])->assertRedirect('/accounts/transfers?voided=1');
+        ->set('reasons.'.$t['id'], 'Wrong amount')->call('void', $t['id'])->assertRedirect('/accounts/transfers');
     expect(DB::table('account_transfers')->value('status'))->toBe('VOIDED')
+        ->and(session('status'))->toBe('Transfer voided. The original record was kept and a reversing entry posted today, so both balances are back where they were.')
         ->and(PaymentAccountService::getPaymentAccountBalance($this->bank))->toBe(0);
+});
+
+it('lands back on the transfers page you were on after a void, not page 1', function () {
+    Shop::capital($this->actor, $this->cash, 51, $this->today);
+    // 51 transfers on one day: one more than the page size of 50. Newest first, so the first one recorded is alone on page 2.
+    $oldest = TransferService::recordTransfer(['businessDate' => $this->today, 'fromAccountId' => $this->cash, 'toAccountId' => $this->bank, 'amount' => 1], $this->actor);
+    for ($i = 0; $i < 50; $i++) {
+        TransferService::recordTransfer(['businessDate' => $this->today, 'fromAccountId' => $this->cash, 'toAccountId' => $this->bank, 'amount' => 1], $this->actor);
+    }
+    accountsAs($this->ownerId, Transfers::class, ['page' => '2'])
+        ->assertSee('Showing 51–51 of 51 transfers')->assertSee($oldest['transferNo'])
+        ->set('reasons.'.$oldest['id'], 'Wrong amount')->call('void', $oldest['id'])
+        ->assertRedirect('/accounts/transfers?page=2');
+    expect(DB::table('account_transfers')->where('id', $oldest['id'])->value('status'))->toBe('VOIDED')
+        ->and(session('status'))->toBe('Transfer voided. The original record was kept and a reversing entry posted today, so both balances are back where they were.');
 });
 
 it('edits an account name and keeps its kind', function () {

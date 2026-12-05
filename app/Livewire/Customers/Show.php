@@ -153,7 +153,7 @@ final class Show extends Component
             return;
         }
         session()->flash('status', 'Payment recorded. Their balance and your cash account were both updated.');
-        $this->redirect("/customers/{$this->customerId}");
+        $this->redirect(Filters::withPages("/customers/{$this->customerId}", ['salesPage' => $this->salesPage, 'paymentsPage' => $this->paymentsPage]));
     }
 
     public function voidPayment(int $paymentId): void

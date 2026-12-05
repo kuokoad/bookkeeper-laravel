@@ -3,8 +3,6 @@
 <div class="w-full">
     <x-page-header title="Reconciliation" description="Check what the books say against what is actually there." />
 
-    @if ($voided)<x-alert tone="success" class="mb-4">Count voided. Any adjustment was reversed and the record kept.</x-alert>@endif
-
     @if ($unresolved !== 0)
         <x-alert tone="warning" title="There is money still unaccounted for" class="mb-4">
             {{ $F::money($unresolved, currencyCode: $currency) }} of differences have been recorded but not

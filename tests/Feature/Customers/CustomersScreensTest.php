@@ -234,6 +234,18 @@ it('pages through every payment of a customer, so one past the newest 100 can st
     }
 });
 
+it('lands back on the payments page you were on after receiving a payment, not page 1', function () {
+    ['customer' => $customer] = owingCustomer($this);
+    for ($i = 0; $i < 101; $i++) {
+        CustomerPaymentService::recordCustomerPayment(['customerId' => $customer, 'businessDate' => $this->today, 'paymentAccountId' => $this->cash, 'amount' => 1], $this->actor);
+    }
+
+    customersAs($this->ownerId, Show::class, ['id' => $customer], ['paymentsPage' => '2'])->assertSee('Showing 101–101 of 101 payments')
+        ->set('amount', '1.00')->call('receivePayment')->assertHasNoErrors()
+        ->assertRedirect("/customers/{$customer}?paymentsPage=2");
+    expect(DB::table('customer_payments')->count())->toBe(102);
+});
+
 it('pages through every sale of a customer, so one past the newest 100 can still be opened', function () {
     $rice = Shop::product($this->actor, 'Rice 5kg', 500, 1000);
     Shop::openingStock($this->actor, $rice, 200_000, 100_000, '2026-01-01');

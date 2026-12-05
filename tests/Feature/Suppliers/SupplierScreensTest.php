@@ -338,7 +338,9 @@ it('pages through every payment to a supplier, so one past the newest 100 can st
     $page->call('olderPayments')->call('olderPayments')->assertSee('Showing 101–101 of 101 payments')
         ->call('newerPayments')->call('newerPayments')->assertSee('Showing 1–100 of 101 payments');
     $page->call('olderPayments')->assertSee('Showing 101–101 of 101 payments')->assertSee($oldest->payment_no)
-        ->set("voidReasons.{$oldest->id}", 'Entered twice')->call('voidPayment', $oldest->id)->assertHasNoErrors();
+        ->set("voidReasons.{$oldest->id}", 'Entered twice')->call('voidPayment', $oldest->id)->assertHasNoErrors()
+        // Voiding lands back on the page the payment was on, not page 1.
+        ->assertRedirect("/suppliers/{$this->supplierId}?paymentsPage=2");
     expect(DB::table('supplier_payments')->where('id', $oldest->id)->value('status'))->toBe('VOIDED');
     Livewire::withQueryParams(['paymentsPage' => '2'])->actingAs(User::query()->findOrFail($this->ownerId))->test(Show::class, ['id' => (string) $this->supplierId])
         ->assertSee('Showing 101–101 of 101 payments')->assertSee($oldest->payment_no)

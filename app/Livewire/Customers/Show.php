@@ -178,7 +178,7 @@ final class Show extends Component
             return;
         }
         session()->flash('status', 'Payment voided. The debt has been restored.');
-        $this->redirect("/customers/{$this->customerId}");
+        $this->redirect(Filters::withPages("/customers/{$this->customerId}", ['salesPage' => $this->salesPage, 'paymentsPage' => $this->paymentsPage]));
     }
 
     public function render(): View

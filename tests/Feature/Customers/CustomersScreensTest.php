@@ -221,7 +221,9 @@ it('pages through every payment of a customer, so one past the newest 100 can st
     $page->call('olderPayments')->call('olderPayments')->assertSee('Showing 101–101 of 101 payments')
         ->call('newerPayments')->call('newerPayments')->assertSee('Showing 1–100 of 101 payments');
     $page->call('olderPayments')->assertSee('Showing 101–101 of 101 payments')->assertSee($oldest->payment_no)
-        ->set("voidReasons.{$oldest->id}", 'Entered twice')->call('voidPayment', $oldest->id)->assertHasNoErrors();
+        ->set("voidReasons.{$oldest->id}", 'Entered twice')->call('voidPayment', $oldest->id)->assertHasNoErrors()
+        // Voiding lands back on the page the payment was on, not page 1.
+        ->assertRedirect("/customers/{$customer}?paymentsPage=2");
     expect(DB::table('customer_payments')->where('id', $oldest->id)->value('status'))->toBe('VOIDED');
     customersAs($this->ownerId, Show::class, ['id' => $customer], ['paymentsPage' => '2'])->assertSee('Showing 101–101 of 101 payments')->assertSee($oldest->payment_no)
         ->call('newerPayments')->assertSee('Showing 1–100 of 101 payments');

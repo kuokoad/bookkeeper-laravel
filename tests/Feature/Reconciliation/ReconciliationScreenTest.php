@@ -24,9 +24,9 @@ beforeEach(function () {
     $this->cash = Shop::paymentAccount('CASH');
 });
 
-function countAs(int $userId): mixed
+function countAs(int $userId, array $query = []): mixed
 {
-    return Livewire::actingAs(User::query()->findOrFail($userId))->test(Index::class);
+    return Livewire::withQueryParams($query)->actingAs(User::query()->findOrFail($userId))->test(Index::class);
 }
 
 it('renders over the demo shop with the overview figures', function () {
@@ -91,4 +91,15 @@ it('counts every count ever recorded and lets the older ones be reached', functi
     $page = countAs($this->ownerId)->assertSee('Showing 1–100 of 101 counts')->assertDontSee($oldest);
     expect($page->viewData('historyTotal'))->toBe(101);
     $page->call('olderCounts')->assertSee('Showing 101–101 of 101 counts')->assertSee($oldest);
+
+    // The page is in the address, so Back returns to it; nonsense is page 1.
+    countAs($this->ownerId, ['historyPage' => '2'])->assertSee('Showing 101–101 of 101 counts')->assertSee($oldest)
+        ->call('newerCounts')->assertSee('Showing 1–100 of 101 counts');
+    foreach (['abc', '-1', ['2']] as $nonsense) {
+        countAs($this->ownerId, ['historyPage' => $nonsense])->assertOk()->assertSee('Showing 1–100 of 101 counts');
+    }
+    // Voiding a count on page 2 lands back on page 2.
+    $oldestId = (int) DB::table('reconciliations')->where('reconciliation_no', $oldest)->value('id');
+    countAs($this->ownerId, ['historyPage' => '2'])->set("reasons.{$oldestId}", 'Counted the wrong till')->call('void', $oldestId)
+        ->assertRedirect('/reconciliation?voided=1&historyPage=2');
 });

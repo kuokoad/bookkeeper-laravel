@@ -152,4 +152,11 @@ it('lets owner money older than the newest twenty be reached, so it can still be
 
     $page = accountsAs($this->ownerId, Index::class)->assertSee('Showing 1–20 of 21')->assertDontSee($oldest);
     $page->call('olderOwnerMoney')->assertSee('Showing 21–21 of 21')->assertSee($oldest);
+
+    // The page is in the address, so Back returns to it; nonsense is page 1.
+    accountsAs($this->ownerId, Index::class, ['ownerMoneyPage' => '2'])->assertSee('Showing 21–21 of 21')->assertSee($oldest)
+        ->call('newerOwnerMoney')->assertSee('Showing 1–20 of 21');
+    foreach (['abc', '-1', ['2']] as $nonsense) {
+        accountsAs($this->ownerId, Index::class, ['ownerMoneyPage' => $nonsense])->assertOk()->assertSee('Showing 1–20 of 21');
+    }
 });

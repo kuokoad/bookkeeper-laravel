@@ -21,7 +21,6 @@ final class Expenses extends CashbookPage
             'categoryKind' => 'EXPENSE',
             'title' => 'Expenses',
             'description' => 'Money spent running the shop — rent, power, transport, wages.',
-            'created' => 'Expense recorded. The money came out of the account you chose.',
             'voided' => 'Expense voided. The original record was kept and a reversing entry posted.',
             'countLabel' => 'Expenses',
             'totalLabel' => 'Total spent',

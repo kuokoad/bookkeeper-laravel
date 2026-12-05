@@ -118,7 +118,8 @@ final class NewExpenses extends Component
             return;
         }
 
-        $this->redirect('/expenses?created=1');
+        session()->flash('status', 'Expense recorded. The money came out of the account you chose.');
+        $this->redirect('/expenses');
     }
 
     public function render(): View

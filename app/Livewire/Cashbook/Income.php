@@ -86,7 +86,8 @@ final class Income extends CashbookPage
             return;
         }
 
-        $this->back('created');
+        session()->flash('status', $this->side()['created']);
+        $this->back();
     }
 
     protected function side(): array

@@ -9,9 +9,6 @@
         </x-slot:actions>
     </x-page-header>
 
-    @if ($created)<x-alert tone="success" class="mb-4">{{ $side['created'] }}</x-alert>@endif
-    @if ($edited)<x-alert tone="success" class="mb-4">{{ $side['edited'] }}</x-alert>@endif
-
     <div class="mb-6 grid gap-3 sm:grid-cols-3">
         <x-stat :label="$side['countLabel']" :icon="$side['icon']" :value="(string) $summary['count']" :hint="$periodHint" />
         <x-stat :label="$side['totalLabel']" :icon="$side['icon']" :value="\App\View\Format::money($summary['total'], currencyCode: $currency)" />

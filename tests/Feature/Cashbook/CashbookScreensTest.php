@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Services\Actor;
 use App\Services\CashbookService;
 use App\Support\Clock;
+use App\Support\Filters\Filters;
 use App\Support\Filters\ListFilters;
 use App\View\Format;
 use Database\Seeders\DemoSeeder;
@@ -64,14 +65,11 @@ it('records income through the service and returns to the filtered list', functi
         ->set('amount', '25.50')
         ->call('record')
         ->assertHasNoErrors()
-        ->assertRedirect('/income?period=today&created=1');
+        ->assertRedirect('/income?period=today');
 
-    expect(DB::table('incomes')->value('amount_minor'))->toBe(2_550);
-    cashbookAs($this->ownerId, Income::class, ['period' => 'today', 'created' => '1'])
-        ->assertSee('Income recorded. It went into the account you chose, kept separate from sales.')
-        ->assertSee('GHS 25.50');
-    cashbookAs($this->ownerId, Expenses::class, ['created' => '1'])
-        ->assertSee('Expense recorded. The money came out of the account you chose.');
+    expect(DB::table('incomes')->value('amount_minor'))->toBe(2_550)
+        ->and(session('status'))->toBe('Income recorded. It went into the account you chose, kept separate from sales.');
+    cashbookAs($this->ownerId, Income::class, ['period' => 'today'])->assertSee('GHS 25.50');
 });
 
 it('shows the form and service messages', function () {
@@ -113,6 +111,19 @@ it('voids income and returns to the filtered list without a flag in the address'
         ->set('reasons.'.$row['id'], 'Entered twice')->call('void', $row['id'])->assertHasNoErrors()->assertRedirect('/income?period=today');
     expect(DB::table('incomes')->value('status'))->toBe('VOIDED')
         ->and(session('status'))->toBe('Income voided. The original record was kept and a reversing entry posted.');
+});
+
+it('lands back on the expenses page you were on after a void, filters kept, not page 1', function () {
+    $transport = Shop::expenseCategory('Transport');
+    $rows = [];
+    for ($i = 0; $i <= Filters::DEFAULT_PAGE_SIZE; $i++) {
+        $rows[] = Shop::expense($this->actor, $this->today, $transport, 1);
+    }
+
+    cashbookAs($this->ownerId, Expenses::class, ['period' => 'today', 'page' => '2'])
+        ->set('reasons.'.$rows[0]['id'], 'Entered twice')->call('void', $rows[0]['id'])->assertHasNoErrors()
+        ->assertRedirect('/expenses?period=today&page=2');
+    expect(session('status'))->toBe('Expense voided. The original record was kept and a reversing entry posted.');
 });
 
 it('adds a category', function () {
@@ -157,7 +168,8 @@ it('records several expenses on their own page, each with its own number, all or
         ->set('rows.1.reference', 'TX-9')
         ->call('addRow')
         ->assertSee('GHS 125.50')
-        ->call('save')->assertHasNoErrors()->assertRedirect('/expenses?created=1');
+        ->call('save')->assertHasNoErrors()->assertRedirect('/expenses');
+    expect(session('status'))->toBe('Expense recorded. The money came out of the account you chose.');
 
     $rows = DB::table('expenses')->orderBy('id')->get();
     expect($rows->pluck('amount_minor')->all())->toBe([2_550, 10_000])

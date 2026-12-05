@@ -351,6 +351,18 @@ it('pages through every payment to a supplier, so one past the newest 100 can st
     }
 });
 
+it('lands back on the payments page you were on after paying a supplier, not page 1', function () {
+    for ($i = 0; $i < 101; $i++) {
+        SupplierPaymentService::recordSupplierPayment(['supplierId' => $this->supplierId, 'businessDate' => Clock::today(), 'paymentAccountId' => $this->cash, 'amount' => 1], $this->actor);
+    }
+
+    Livewire::withQueryParams(['paymentsPage' => '2'])->actingAs(User::query()->findOrFail($this->ownerId))->test(Show::class, ['id' => (string) $this->supplierId])
+        ->assertSee('Showing 101–101 of 101 payments')
+        ->set('amount', '1.00')->call('pay')->assertHasNoErrors()
+        ->assertRedirect("/suppliers/{$this->supplierId}?paymentsPage=2");
+    expect(DB::table('supplier_payments')->count())->toBe(102);
+});
+
 it('pages through every purchase from a supplier, so one past the newest 100 can still be opened', function () {
     $product = Shop::product($this->actor, 'Sugar 1kg', 1_000, 1_500);
     for ($i = 0; $i < 100; $i++) {

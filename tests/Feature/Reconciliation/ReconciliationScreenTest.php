@@ -78,8 +78,9 @@ it('asks for an amount and refuses a negative count', function () {
 it('voids a count with a reason', function () {
     $r = ReconciliationService::createReconciliation(['paymentAccountId' => $this->cash, 'businessDate' => $this->today, 'actual' => 0, 'adjust' => false], $this->actor);
     countAs($this->ownerId)->call('void', $r['reconciliationId'])->assertHasErrors(['reason.'.$r['reconciliationId'] => 'Give a reason for voiding this count.'])
-        ->set('reasons.'.$r['reconciliationId'], 'Counted the wrong till')->call('void', $r['reconciliationId'])->assertRedirect('/reconciliation?voided=1');
-    expect(DB::table('reconciliations')->value('status'))->toBe('VOIDED');
+        ->set('reasons.'.$r['reconciliationId'], 'Counted the wrong till')->call('void', $r['reconciliationId'])->assertRedirect('/reconciliation');
+    expect(DB::table('reconciliations')->value('status'))->toBe('VOIDED')
+        ->and(session('status'))->toBe('Count voided. Any adjustment was reversed and the record kept.');
 });
 
 it('counts every count ever recorded and lets the older ones be reached', function () {
@@ -101,5 +102,6 @@ it('counts every count ever recorded and lets the older ones be reached', functi
     // Voiding a count on page 2 lands back on page 2.
     $oldestId = (int) DB::table('reconciliations')->where('reconciliation_no', $oldest)->value('id');
     countAs($this->ownerId, ['historyPage' => '2'])->set("reasons.{$oldestId}", 'Counted the wrong till')->call('void', $oldestId)
-        ->assertRedirect('/reconciliation?voided=1&historyPage=2');
+        ->assertRedirect('/reconciliation?historyPage=2');
+    expect(session('status'))->toBe('Count voided. Any adjustment was reversed and the record kept.');
 });

@@ -12,7 +12,6 @@ use App\Services\ReconciliationService;
 use App\Services\SettingsService;
 use App\Support\Clock;
 use App\Support\Filters\Filters;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 use Livewire\Attributes\Locked;
@@ -28,8 +27,6 @@ use Livewire\Component;
 #[Title('Reconciliation')]
 final class Index extends Component
 {
-    public array $params = [];
-
     public string $paymentAccountId = '';
 
     public string $businessDate = '';
@@ -63,9 +60,8 @@ final class Index extends Component
         $this->historyPage = max(1, Filters::pageFromUrl($this->historyPage) - 1);
     }
 
-    public function mount(Request $request): void
+    public function mount(): void
     {
-        $this->params = $request->query();
         $this->businessDate = Clock::today();
         $first = ReconciliationService::getReconciliationOverview()[0] ?? null;
         $this->paymentAccountId = $first === null ? '' : (string) $first['paymentAccountId'];
@@ -139,7 +135,8 @@ final class Index extends Component
 
             return;
         }
-        $this->redirect(Filters::withPages('/reconciliation', ['historyPage' => $this->historyPage], ['voided' => '1']));
+        session()->flash('status', 'Count voided. Any adjustment was reversed and the record kept.');
+        $this->redirect(Filters::withPages('/reconciliation', ['historyPage' => $this->historyPage]));
     }
 
     public function render(): View
@@ -177,7 +174,6 @@ final class Index extends Component
             'difference' => $counted === null ? null : ReconciliationService::countDifference($counted, $expected),
             'canCount' => Gate::allows('reconciliation.create'),
             'canVoid' => Gate::allows('reconciliation.void'),
-            'voided' => ($this->params['voided'] ?? null) === '1',
         ]);
     }
 }

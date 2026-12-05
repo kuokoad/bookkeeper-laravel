@@ -195,6 +195,20 @@ final class Filters
         return self::parsePage(is_int($value) || is_string($value) ? (string) $value : null)['page'];
     }
 
+    /**
+     * A path with the pager pages past the first, so a redirect after an
+     * action (a void) lands back on the page the person was on.
+     *
+     * @param  array<string, mixed>  $pages  query name => page
+     * @param  array<string, string>  $query  the rest of the query
+     */
+    public static function withPages(string $path, array $pages, array $query = []): string
+    {
+        $query += array_filter(array_map(self::pageFromUrl(...), $pages), fn (int $page): bool => $page > 1);
+
+        return $query === [] ? $path : $path.'?'.http_build_query($query);
+    }
+
     /** The page a result set can actually show: past the end is the last page, below 1 (a forged Livewire page) is page 1. */
     public static function clampPage(int $page, int $total, int $pageSize): int
     {

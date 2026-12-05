@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 
 /**
@@ -47,18 +48,19 @@ final class Index extends Component
 
     private const HISTORY_PAGE_SIZE = 100;
 
-    /** Which page of past counts is on screen, newest first. */
+    /** Which page of past counts is on screen, newest first. In the address, so Back returns to it. Read it through Filters::pageFromUrl (the address can hold anything); never history: true, whose Back would set this locked page and throw. */
     #[Locked]
-    public int $historyPage = 1;
+    #[Url(except: 1)]
+    public mixed $historyPage = 1;
 
     public function olderCounts(): void
     {
-        $this->historyPage++;
+        $this->historyPage = Filters::pageFromUrl($this->historyPage) + 1;
     }
 
     public function newerCounts(): void
     {
-        $this->historyPage = max(1, $this->historyPage - 1);
+        $this->historyPage = max(1, Filters::pageFromUrl($this->historyPage) - 1);
     }
 
     public function mount(Request $request): void
@@ -137,7 +139,7 @@ final class Index extends Component
 
             return;
         }
-        $this->redirect('/reconciliation?voided=1');
+        $this->redirect(Filters::withPages('/reconciliation', ['historyPage' => $this->historyPage], ['voided' => '1']));
     }
 
     public function render(): View
@@ -159,7 +161,7 @@ final class Index extends Component
             }
         }
         $historyTotal = ReconciliationService::countReconciliations();
-        $this->historyPage = Filters::clampPage($this->historyPage, $historyTotal, self::HISTORY_PAGE_SIZE);
+        $this->historyPage = Filters::clampPage(Filters::pageFromUrl($this->historyPage), $historyTotal, self::HISTORY_PAGE_SIZE);
         $history = ReconciliationService::listReconciliations(null, self::HISTORY_PAGE_SIZE, null, ($this->historyPage - 1) * self::HISTORY_PAGE_SIZE);
 
         return view('livewire.reconciliation.index', [

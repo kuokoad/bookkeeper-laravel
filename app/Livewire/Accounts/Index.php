@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 
 /**
@@ -71,18 +72,19 @@ final class Index extends Component
 
     private const OWNER_MONEY_PAGE_SIZE = 20;
 
-    /** Which page of owner money is on screen, newest first. */
+    /** Which page of owner money is on screen, newest first. In the address, so Back returns to it. Read it through Filters::pageFromUrl (the address can hold anything); never history: true, whose Back would set this locked page and throw. */
     #[Locked]
-    public int $ownerMoneyPage = 1;
+    #[Url(except: 1)]
+    public mixed $ownerMoneyPage = 1;
 
     public function olderOwnerMoney(): void
     {
-        $this->ownerMoneyPage++;
+        $this->ownerMoneyPage = Filters::pageFromUrl($this->ownerMoneyPage) + 1;
     }
 
     public function newerOwnerMoney(): void
     {
-        $this->ownerMoneyPage = max(1, $this->ownerMoneyPage - 1);
+        $this->ownerMoneyPage = max(1, Filters::pageFromUrl($this->ownerMoneyPage) - 1);
     }
 
     public function mount(): void
@@ -257,7 +259,7 @@ final class Index extends Component
         $accounts = PaymentAccountService::listPaymentAccounts(true);
         $active = array_values(array_filter($accounts, fn (array $a): bool => $a['isActive']));
         $ownerMoneyTotal = CashbookService::countOwnerMovements();
-        $this->ownerMoneyPage = Filters::clampPage($this->ownerMoneyPage, $ownerMoneyTotal, self::OWNER_MONEY_PAGE_SIZE);
+        $this->ownerMoneyPage = Filters::clampPage(Filters::pageFromUrl($this->ownerMoneyPage), $ownerMoneyTotal, self::OWNER_MONEY_PAGE_SIZE);
 
         return view('livewire.accounts.index', [
             'currency' => SettingsService::get()->currency_code ?? 'GHS',

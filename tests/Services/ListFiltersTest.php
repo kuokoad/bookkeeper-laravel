@@ -169,6 +169,14 @@ describe('pagination', function () {
             ->and(Filters::clampPage(-5, 260, 50))->toBe(1)
             ->and(Filters::clampPage(PHP_INT_MIN, 260, 50))->toBe(1);
     });
+
+    it('sends a void back to the pages it was on, keeping only real pages past the first', function () {
+        expect(Filters::withPages('/customers/7', ['salesPage' => 1, 'paymentsPage' => 1]))->toBe('/customers/7')
+            ->and(Filters::withPages('/customers/7', ['salesPage' => 3, 'paymentsPage' => '2']))->toBe('/customers/7?salesPage=3&paymentsPage=2')
+            ->and(Filters::withPages('/customers/7', ['salesPage' => 'abc', 'paymentsPage' => ['2']]))->toBe('/customers/7')
+            ->and(Filters::withPages('/reconciliation', ['historyPage' => 2], ['voided' => '1']))->toBe('/reconciliation?voided=1&historyPage=2')
+            ->and(Filters::withPages('/reconciliation', ['historyPage' => 1], ['voided' => '1']))->toBe('/reconciliation?voided=1');
+    });
 });
 
 describe('the product and stock-movement list parsers', function () {

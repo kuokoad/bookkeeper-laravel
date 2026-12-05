@@ -153,6 +153,20 @@ it('applies one supplier payment to opening debt and purchases in date order', f
         ->and(SupplierService::getSupplierBalance($this->other))->toBe(500);
 });
 
+it('lands back on the payments page you were on after entering opening debt, not page 1', function () {
+    // A GHS 1.01 purchase settled by 101 one-pesewa payments: a second page of payments and nothing owed, so opening debt is allowed.
+    Shop::purchase($this->actor, $this->other, [[Shop::product($this->actor, 'Salt', 100, 150), 1_000, 101]]);
+    for ($i = 0; $i < 101; $i++) {
+        SupplierPaymentService::recordSupplierPayment(['supplierId' => $this->other, 'businessDate' => Clock::today(), 'paymentAccountId' => $this->cash, 'amount' => 1], $this->actor);
+    }
+
+    Livewire::withQueryParams(['paymentsPage' => '2'])->actingAs(User::query()->findOrFail($this->ownerId))->test(Show::class, ['id' => (string) $this->other])
+        ->assertSee('Showing 101–101 of 101 payments')
+        ->set('openingDate', '2025-01-01')->set('openingAmount', '10.00')->call('recordOpeningDebt')->assertHasNoErrors()
+        ->assertRedirect("/suppliers/{$this->other}?paymentsPage=2");
+    expect(SupplierService::getSupplierBalance($this->other))->toBe(1_000);
+});
+
 it('refuses unauthorized, future and nonpositive supplier opening debt', function () {
     $viewer = User::query()->findOrFail(staff(['suppliers' => viewOnly()]));
     Livewire::actingAs($viewer)->test(Show::class, ['id' => (string) $this->other])->assertDontSee('Record opening debt')->call('recordOpeningDebt')->assertForbidden();

@@ -56,7 +56,8 @@ final class Transfers extends Component
 
             return;
         }
-        $this->redirect('/accounts/transfers?'.http_build_query([...$this->paging(TransferService::countTransfers())['carried'], 'voided' => '1']));
+        session()->flash('status', 'Transfer voided. The original record was kept and a reversing entry posted today, so both balances are back where they were.');
+        $this->redirect(Filters::withPages('/accounts/transfers', ['page' => $this->paging(TransferService::countTransfers())['page']]));
     }
 
     public function render(): View
@@ -70,7 +71,6 @@ final class Transfers extends Component
             'total' => $total,
             'rows' => TransferService::listTransfers(['limit' => self::PAGE_SIZE, 'offset' => ($list['page'] - 1) * self::PAGE_SIZE]),
             'canVoid' => Gate::allows('accounts.void'),
-            'voided' => ($this->params['voided'] ?? null) === '1',
         ]);
     }
 }

@@ -108,7 +108,7 @@ final class Show extends Component
             return;
         }
         session()->flash('status', 'Opening debt recorded.');
-        $this->redirect("/suppliers/{$this->supplierId}");
+        $this->redirect(Filters::withPages("/suppliers/{$this->supplierId}", ['purchasesPage' => $this->purchasesPage, 'paymentsPage' => $this->paymentsPage]));
     }
 
     public function pay(): void

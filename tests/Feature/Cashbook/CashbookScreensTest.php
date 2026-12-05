@@ -102,8 +102,17 @@ it('voids a row with a reason, and asks for one', function () {
     $row = Shop::expense($this->actor, $this->today, Shop::expenseCategory('Transport'), 1_000);
     $page = cashbookAs($this->ownerId, Expenses::class)->call('void', $row['id'])
         ->assertHasErrors(['reason.'.$row['id'] => 'Give a reason for voiding this.']);
-    $page->set('reasons.'.$row['id'], 'Entered twice')->call('void', $row['id'])->assertHasNoErrors()->assertRedirect('/expenses?voided=1');
-    expect(DB::table('expenses')->value('status'))->toBe('VOIDED');
+    $page->set('reasons.'.$row['id'], 'Entered twice')->call('void', $row['id'])->assertHasNoErrors()->assertRedirect('/expenses');
+    expect(DB::table('expenses')->value('status'))->toBe('VOIDED')
+        ->and(session('status'))->toBe('Expense voided. The original record was kept and a reversing entry posted.');
+});
+
+it('voids income and returns to the filtered list without a flag in the address', function () {
+    $row = Shop::income($this->actor, $this->today, Shop::incomeCategory('Commission'), 1_000);
+    cashbookAs($this->ownerId, Income::class, ['period' => 'today'])
+        ->set('reasons.'.$row['id'], 'Entered twice')->call('void', $row['id'])->assertHasNoErrors()->assertRedirect('/income?period=today');
+    expect(DB::table('incomes')->value('status'))->toBe('VOIDED')
+        ->and(session('status'))->toBe('Income voided. The original record was kept and a reversing entry posted.');
 });
 
 it('adds a category', function () {

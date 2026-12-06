@@ -14,6 +14,8 @@ use App\Models\User;
 use App\Services\Actor;
 use App\Services\CustomerPaymentService;
 use App\Services\CustomerService;
+use App\Services\ReturnsService;
+use App\Services\SaleService;
 use App\Support\Clock;
 use App\View\Format;
 use Database\Seeders\DemoSeeder;
@@ -175,6 +177,19 @@ it('prints an overpaid customer in credit, with the advance as its own line and 
 
     signedIn($this->ownerId)->get("/customers/{$customer}/statement")->assertOk()
         ->assertSee('Paid in advance, not set against an invoice')->assertSee('In credit')
+        ->assertSee('We owe you GHS 20.00')->assertDontSee('GHS -20.00')
+        ->assertDontSee('This statement does not tie to the ledger')->assertDontSee('Nothing outstanding');
+});
+
+it('prints a customer in credit from a return on account, with the credit as its own line per invoice', function () {
+    ['customer' => $customer, 'sale' => $sale] = owingCustomer($this);
+    CustomerPaymentService::recordCustomerPayment(['customerId' => $customer, 'businessDate' => $this->today, 'paymentAccountId' => $this->cash, 'amount' => 2_000,
+        'allocations' => [['saleId' => $sale['saleId'], 'amount' => 2_000]]], $this->actor);
+    ReturnsService::createCustomerReturn($sale['saleId'], ['businessDate' => $this->today, 'items' => [['itemId' => SaleService::getSale($sale['saleId'])['items'][0]['id'], 'qty' => 3_000]], 'refunds' => []], $this->actor);
+    $invoice = DB::table('sales')->where('id', $sale['saleId'])->value('invoice_no');
+
+    signedIn($this->ownerId)->get("/customers/{$customer}/statement")->assertOk()
+        ->assertSee("Credit for goods returned on {$invoice}")->assertSee('In credit')
         ->assertSee('We owe you GHS 20.00')->assertDontSee('GHS -20.00')
         ->assertDontSee('This statement does not tie to the ledger')->assertDontSee('Nothing outstanding');
 });

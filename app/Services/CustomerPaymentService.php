@@ -315,7 +315,7 @@ final class CustomerPaymentService
             ->where('sales.business_date', '<=', $cutoff)
             ->orderBy('sales.business_date')->orderBy('sales.id')
             ->get(['sales.id', 'sales.receipt_no', 'sales.invoice_no', 'sales.business_date', 'sales.due_date'])
-            ->filter(fn (object $r): bool => ($outstanding[(int) $r->id] ?? 0) > 0)
+            ->filter(fn (object $r): bool => ($outstanding[(int) $r->id] ?? 0) !== 0)
             ->map(fn (object $r): array => [
                 'id' => (int) $r->id,
                 'document' => (string) ($r->invoice_no ?? $r->receipt_no),
@@ -323,12 +323,18 @@ final class CustomerPaymentService
                 'dueDate' => $r->due_date === null ? null : (string) $r->due_date,
                 'overdueBy' => $r->due_date ? BusinessDate::daysOverdue((string) $r->due_date, $cutoff) : 0,
                 'outstanding' => $outstanding[(int) $r->id],
-            ])->values()->all();
+            ])->values();
+        // An invoice below zero was credited back by a return on account for more than was
+        // still owed on it: that credit is its own line per invoice, so the rows tie to the ledger.
+        [$owing, $credited] = $rows->partition(fn (array $r): bool => $r['outstanding'] > 0);
+        $credits = $credited->map(fn (array $r): array => ['id' => $r['id'], 'document' => $r['document'], 'credit' => Money::negate($r['outstanding'])])->values()->all();
+        $rows = $owing->values()->all();
+        $returnCredit = Money::sum(array_column($credits, 'credit'));
         $balance = CustomerService::getCustomerBalance($customerId, $asAt);
         // Paid in advance, not set against any document: its own line, so the rows tie to the ledger.
         $advance = UnallocatedPayments::forCustomer($customerId, $asAt);
-        $rowsTotal = Money::subtract(Money::sum(array_column($rows, 'outstanding')), $advance);
+        $rowsTotal = Money::subtract(Money::sum(array_column($rows, 'outstanding')), Money::add($advance, $returnCredit));
 
-        return ['rows' => $rows, 'advance' => $advance, 'balance' => $balance, 'rowsTotal' => $rowsTotal, 'agrees' => $rowsTotal === $balance];
+        return ['rows' => $rows, 'credits' => $credits, 'returnCredit' => $returnCredit, 'advance' => $advance, 'balance' => $balance, 'rowsTotal' => $rowsTotal, 'agrees' => $rowsTotal === $balance];
     }
 }

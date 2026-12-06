@@ -13,6 +13,7 @@ use App\Services\CustomerService;
 use App\Services\Reporting\LedgerService;
 use App\Services\SaleService;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Tests\Support\Shop;
 
 beforeEach(function () {
@@ -81,4 +82,55 @@ it('leaves a statement with no as-at date as it stands today', function () {
 
     expect(($this->owed)(null))->toBe([[$this->sale => 10_000], 10_000, true])
         ->and(CustomerService::getCustomerBalance($this->customer))->toBe(10_000);
+});
+
+it('ties an overpaid customer to the ledger with the advance as its own line', function () {
+    DB::table('business_settings')->where('id', 1)->update(['allow_overpayment' => true]);
+    CustomerPaymentService::recordCustomerPayment(['customerId' => $this->customer, 'businessDate' => '2026-01-21', 'paymentAccountId' => $this->cash, 'amount' => 9_000], $this->actor);
+    $s = CustomerPaymentService::getCustomerStatement($this->customer, null);
+
+    expect([$s['rows'], $s['advance'], $s['rowsTotal'], $s['balance'], $s['agrees']])->toBe([[], 5_000, -5_000, -5_000, true])
+        ->and(CustomerService::getCustomerBalance($this->customer))->toBe(-5_000);
+});
+
+it('still warns when the invoices and the ledger genuinely disagree', function () {
+    // The sale's receivable line tagged to another customer behind the statement's back.
+    $other = Shop::customer($this->actor, 'Ama Stores');
+    DB::table('journal_lines')->where('customer_id', $this->customer)->where('debit_minor', 10_000)->update(['customer_id' => $other]);
+    $s = CustomerPaymentService::getCustomerStatement($this->customer, null);
+
+    expect([$s['rowsTotal'], $s['balance'], $s['agrees']])->toBe([4_000, -6_000, false]);
+});
+
+it('shows an advance on an as-at statement only between its date and a later void', function () {
+    DB::table('business_settings')->where('id', 1)->update(['allow_overpayment' => true]);
+    $over = CustomerPaymentService::recordCustomerPayment(['customerId' => $this->customer, 'businessDate' => '2026-01-21', 'paymentAccountId' => $this->cash, 'amount' => 9_000], $this->actor)['paymentId'];
+    CustomerPaymentService::voidCustomerPayment($over, 'cheque bounced', $this->actor, Carbon::parse('2026-02-03 10:00:00'));
+    $at = fn (string $d) => (fn ($s) => [$s['advance'], $s['rowsTotal'], $s['balance'], $s['agrees']])(CustomerPaymentService::getCustomerStatement($this->customer, $d));
+
+    expect($at('2026-01-20'))->toBe([0, 4_000, 4_000, true])
+        ->and($at('2026-01-31'))->toBe([5_000, -5_000, -5_000, true])
+        ->and($at('2026-02-03'))->toBe([0, 4_000, 4_000, true]);
+});
+
+it('counts a backdated payment set against a later invoice as an advance before that invoice existed', function () {
+    $later = SaleService::createSale([
+        'businessDate' => '2026-02-10', 'customerId' => $this->customer,
+        'items' => [['productId' => $this->product, 'qty' => 1000]], 'tenders' => [],
+    ], $this->actor)['saleId'];
+    CustomerPaymentService::recordCustomerPayment([
+        'customerId' => $this->customer, 'businessDate' => '2026-02-01', 'paymentAccountId' => $this->cash, 'amount' => 14_000,
+        'allocations' => [['saleId' => $this->sale, 'amount' => 4_000], ['saleId' => $later, 'amount' => 10_000]],
+    ], $this->actor);
+    $s = CustomerPaymentService::getCustomerStatement($this->customer, '2026-02-05');
+
+    expect([$s['rows'], $s['advance'], $s['rowsTotal'], $s['balance'], $s['agrees']])->toBe([[], 10_000, -10_000, -10_000, true]);
+});
+
+it('does not let an over-allocated payment cancel out a real mismatch', function () {
+    // Allocations of 80.00 on a 60.00 payment, written behind the service's back.
+    DB::table('customer_payment_allocations')->where('payment_id', $this->payment)->update(['amount_minor' => 8_000]);
+    $s = CustomerPaymentService::getCustomerStatement($this->customer, null);
+
+    expect([$s['advance'], $s['rowsTotal'], $s['balance'], $s['agrees']])->toBe([0, 2_000, 4_000, false]);
 });

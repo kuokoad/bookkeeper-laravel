@@ -16,6 +16,7 @@ use App\Domain\Money;
 use App\Enums\AuditAction;
 use App\Enums\DocType;
 use App\Enums\JournalSourceType;
+use App\Services\Reporting\UnallocatedPayments;
 use App\Support\Clock;
 use App\Support\Row;
 use Illuminate\Support\Carbon;
@@ -303,7 +304,7 @@ final class CustomerPaymentService
      * both are as they stood that day, by ageing's rule (D32); without it,
      * as they stand today.
      *
-     * @return array{rows: list<array{id: int, document: string, businessDate: string, dueDate: ?string, overdueBy: int, outstanding: int}>, balance: int, rowsTotal: int, agrees: bool}
+     * @return array{rows: list<array{id: int, document: string, businessDate: string, dueDate: ?string, overdueBy: int, outstanding: int}>, advance: int, balance: int, rowsTotal: int, agrees: bool}
      */
     public static function getCustomerStatement(int $customerId, ?string $asAt = null): array
     {
@@ -324,8 +325,10 @@ final class CustomerPaymentService
                 'outstanding' => $outstanding[(int) $r->id],
             ])->values()->all();
         $balance = CustomerService::getCustomerBalance($customerId, $asAt);
-        $rowsTotal = Money::sum(array_column($rows, 'outstanding'));
+        // Paid in advance, not set against any document: its own line, so the rows tie to the ledger.
+        $advance = UnallocatedPayments::forCustomer($customerId, $asAt);
+        $rowsTotal = Money::subtract(Money::sum(array_column($rows, 'outstanding')), $advance);
 
-        return ['rows' => $rows, 'balance' => $balance, 'rowsTotal' => $rowsTotal, 'agrees' => $rowsTotal === $balance];
+        return ['rows' => $rows, 'advance' => $advance, 'balance' => $balance, 'rowsTotal' => $rowsTotal, 'agrees' => $rowsTotal === $balance];
     }
 }

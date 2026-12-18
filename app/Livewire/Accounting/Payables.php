@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Livewire\Accounting;
 
 use App\Domain\Accounting\ChartOfAccounts;
+use App\Domain\Money;
 use App\Services\Reporting\BalancesService;
 use App\Services\Reporting\LedgerService;
+use App\Services\Reporting\UnallocatedPayments;
 use App\Services\SupplierService;
 use Livewire\Attributes\Title;
 
@@ -37,6 +39,8 @@ final class Payables extends AgeingPage
             'footnote' => 'Age is measured from the day each purchase falls due — the due date entered with it — so a delivery on 60-day terms is “Not due” for its first two months rather than overdue. A purchase with no due date ages from the day it was delivered. These figures come from the same records as each supplier’s profile, so the two always agree.',
             'ageing' => LedgerService::getPayablesAgeing(...),
             'subledger' => SupplierService::getTotalPayables(...),
+            'advance' => fn (string $asAt): int => Money::sum(UnallocatedPayments::bySupplier($asAt)),
+            'advanceLabel' => 'Paid in advance, not set against a purchase',
             'control' => fn (): int => BalancesService::getAccountBalanceByCode(ChartOfAccounts::ACCOUNTS_PAYABLE),
         ];
     }

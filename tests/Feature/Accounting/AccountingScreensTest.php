@@ -21,6 +21,9 @@ use App\Services\CustomerService;
 use App\Services\PaymentAccountService;
 use App\Services\PeriodLockService;
 use App\Services\Reporting\LedgerService;
+use App\Services\Reporting\UnallocatedPayments;
+use App\Services\SupplierPaymentService;
+use App\Services\SupplierService;
 use App\Services\YearEndCloseService;
 use App\Support\Clock;
 use App\View\Format;
@@ -230,6 +233,43 @@ it('ties who owes you to the ledger when customers paid in advance, showing the 
         ->assertViewHas('ageingTotal', 1_000)->assertViewHas('advanceTotal', 4_000)->assertViewHas('agrees', true);
     // The supplier side has no advance figure of its own here.
     accountingAs($this->ownerId, Payables::class)->assertDontSee('Paid in advance')->assertViewHas('agrees', true);
+});
+
+it('ties who you owe to the ledger when suppliers were paid in advance, showing the advance as its own figure', function () {
+    $product = Shop::product($this->actor, 'Cement', 500, 1_000);
+    $cash = Shop::paymentAccount('CASH');
+    DB::table('business_settings')->where('id', 1)->update(['allow_overpayment' => true]);
+    $makola = Shop::supplier($this->actor, 'Makola Depot');
+    $kumasi = Shop::supplier($this->actor, 'Kumasi Wholesale');
+    $tema = Shop::supplier($this->actor, 'Tema Cement');
+    // Makola is owed 100.00 and paid 150.00 (50.00 ahead); Kumasi, owed nothing, is paid 20.00; Tema is owed 30.00.
+    Shop::purchase($this->actor, $makola, [[$product, 2_000, 5_000]]);
+    Shop::purchase($this->actor, $tema, [[$product, 1_000, 3_000]]);
+    SupplierPaymentService::recordSupplierPayment(['supplierId' => $makola, 'businessDate' => $this->today, 'paymentAccountId' => $cash, 'amount' => 15_000], $this->actor);
+    SupplierPaymentService::recordSupplierPayment(['supplierId' => $kumasi, 'businessDate' => $this->today, 'paymentAccountId' => $cash, 'amount' => 2_000], $this->actor);
+    expect(SupplierService::getTotalPayables())->toBe(-4_000);
+
+    accountingAs($this->ownerId, Payables::class)
+        ->assertDontSee('does not agree with the ledger')
+        ->assertSeeInOrder(['Total you owe', 'GHS 30.00', 'Paid in advance, not set against a purchase', 'GHS 70.00'])
+        ->assertViewHas('ageingTotal', 3_000)->assertViewHas('advanceTotal', 7_000)->assertViewHas('agrees', true);
+});
+
+it('reads each party’s advance as it stood on an earlier day', function () {
+    $product = Shop::product($this->actor, 'Cement', 500, 1_000);
+    $cash = Shop::paymentAccount('CASH');
+    DB::table('business_settings')->where('id', 1)->update(['allow_overpayment' => true]);
+    $makola = Shop::supplier($this->actor, 'Makola Depot');
+    // Paid 50.00 on 1 March before anything was bought; the 50.00 purchase it was later set against came on 10 March.
+    $paid = SupplierPaymentService::recordSupplierPayment(['supplierId' => $makola, 'businessDate' => '2026-03-01', 'paymentAccountId' => $cash, 'amount' => 5_000], $this->actor);
+    $purchase = Shop::purchase($this->actor, $makola, [[$product, 1_000, 5_000]], [], ['businessDate' => '2026-03-10']);
+    // Set against it directly: the read must not count a later purchase's allocation on a day before it existed.
+    DB::table('supplier_payment_allocations')->insert(['payment_id' => $paid['paymentId'], 'purchase_id' => $purchase['purchaseId'], 'amount_minor' => 5_000, 'created_at' => now()]);
+
+    expect(UnallocatedPayments::bySupplier('2026-02-28'))->toBe([])
+        ->and(UnallocatedPayments::bySupplier('2026-03-05'))->toBe([$makola => 5_000])
+        ->and(UnallocatedPayments::bySupplier('2026-03-10'))->toBe([])
+        ->and(UnallocatedPayments::bySupplier())->toBe([]);
 });
 
 it('still warns on who owes you when the ageing, less any advance, does not match the ledger', function () {

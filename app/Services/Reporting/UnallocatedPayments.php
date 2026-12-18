@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Reporting;
 
+use App\Services\SupplierPaymentService;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -16,6 +17,9 @@ use Illuminate\Support\Facades\DB;
  * against a later invoice was still an advance that day). Each payment's
  * advance is floored at zero, so an over-allocated payment cannot hide
  * another's advance.
+ *
+ * Suppliers the same way, with the part of a payment that went to the
+ * supplier's opening debt taken off too (it settled that debt, not a document).
  */
 final class UnallocatedPayments
 {
@@ -48,5 +52,26 @@ final class UnallocatedPayments
         );
 
         return array_filter(array_column(array_map(fn (object $r): array => ['id' => (int) $r->id, 'u' => (int) $r->u], $rows), 'u', 'id'), fn (int $u): bool => $u !== 0);
+    }
+
+    /**
+     * Every supplier's advance as at a day (today when null), suppliers with none left out.
+     * The same rule the books check counts as supplier credit.
+     *
+     * @return array<int, int> supplier id => advance
+     */
+    public static function bySupplier(?string $asAt = null): array
+    {
+        [$allocated, $bindings] = $asAt === null
+            ? ['SELECT COALESCE(SUM(`a`.`amount_minor`), 0) FROM `supplier_payment_allocations` `a` WHERE `a`.`payment_id` = `supplier_payments`.`id`', []]
+            : ['SELECT COALESCE(SUM(`a`.`amount_minor`), 0) FROM `supplier_payment_allocations` `a`
+                JOIN `purchases` `d` ON `d`.`id` = `a`.`purchase_id` WHERE `a`.`payment_id` = `supplier_payments`.`id` AND `d`.`business_date` <= ?', [$asAt]];
+        $payments = DB::table('supplier_payments')->groupBy('supplier_payments.supplier_id')->selectRaw(
+            '`supplier_payments`.`supplier_id` AS id, SUM(GREATEST(0, `supplier_payments`.`amount_minor` - `supplier_payments`.`opening_paid_minor` - ('.$allocated.'))) AS u',
+            $bindings,
+        );
+        SupplierPaymentService::filterEffectivePayments($payments, $asAt);
+
+        return array_filter(array_map('intval', $payments->pluck('u', 'id')->all()), fn (int $u): bool => $u !== 0);
     }
 }

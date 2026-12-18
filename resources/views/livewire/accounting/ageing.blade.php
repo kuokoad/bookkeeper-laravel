@@ -22,7 +22,7 @@
 
     @if ($advanceTotal !== 0 && $partyId === null && $status === null)
         {{-- Not set against any invoice, so not aged; the balances above are the ageing less this. --}}
-        <p class="-mt-3 mb-6 text-sm text-content-muted">Paid in advance, not set against an invoice: <span class="tabular font-medium text-content">@money($advanceTotal)</span>. Customers' balances are what is owed less this.</p>
+        <p class="-mt-3 mb-6 text-sm text-content-muted">{{ $side['advanceLabel'] }}: <span class="tabular font-medium text-content">@money($advanceTotal)</span>. {{ ucfirst($side['balancesWord']) }} balances are what is owed less this.</p>
     @endif
 
     <x-filter-bar :list="$list" :fields="[

@@ -40,6 +40,7 @@ final class Receivables extends AgeingPage
             'ageing' => LedgerService::getReceivablesAgeing(...),
             'subledger' => CustomerService::getTotalReceivables(...),
             'advance' => fn (string $asAt): int => Money::sum(UnallocatedPayments::byCustomer($asAt)),
+            'advanceLabel' => 'Paid in advance, not set against an invoice',
             'control' => fn (): int => BalancesService::getAccountBalanceByCode(ChartOfAccounts::ACCOUNTS_RECEIVABLE),
         ];
     }

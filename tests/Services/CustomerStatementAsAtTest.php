@@ -11,6 +11,7 @@ declare(strict_types=1);
 use App\Services\CustomerPaymentService;
 use App\Services\CustomerService;
 use App\Services\Reporting\LedgerService;
+use App\Services\ReturnsService;
 use App\Services\SaleService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -133,4 +134,16 @@ it('does not let an over-allocated payment cancel out a real mismatch', function
     $s = CustomerPaymentService::getCustomerStatement($this->customer, null);
 
     expect([$s['advance'], $s['rowsTotal'], $s['balance'], $s['agrees']])->toBe([0, 2_000, 4_000, false]);
+});
+
+it('ties a customer in credit from a return on account to the ledger, with the credit as its own line', function () {
+    // 40.00 still owed, then the whole 100.00 bag comes back on account: 60.00 in the customer's favour.
+    $item = SaleService::getSale($this->sale)['items'][0]['id'];
+    ReturnsService::createCustomerReturn($this->sale, ['businessDate' => '2026-02-01', 'items' => [['itemId' => $item, 'qty' => 1_000]], 'refunds' => []], $this->actor);
+    $at = fn (?string $d) => (fn ($s) => [array_column($s['rows'], 'outstanding', 'id'), $s['returnCredit'], $s['rowsTotal'], $s['balance'], $s['agrees']])(CustomerPaymentService::getCustomerStatement($this->customer, $d));
+
+    expect($at(null))->toBe([[], 6_000, -6_000, -6_000, true])
+        ->and($at('2026-01-31'))->toBe([[$this->sale => 4_000], 0, 4_000, 4_000, true])
+        ->and($at('2026-02-01'))->toBe([[], 6_000, -6_000, -6_000, true])
+        ->and(CustomerService::getCustomerBalance($this->customer))->toBe(-6_000);
 });

@@ -349,11 +349,7 @@ final class LedgerService
         $aged = array_column(self::getPayablesAgeing(Clock::today()), 'total', 'partyId');
         $balances = SupplierService::getAllSupplierBalances();
         // Per payment, floored at zero: a payment that claims to settle more than it paid is a mismatch, not negative credit.
-        $credits = DB::table('supplier_payments')->where('supplier_payments.status', 'POSTED')
-            ->groupBy('supplier_payments.supplier_id')
-            ->selectRaw('`supplier_payments`.`supplier_id` AS id, SUM(GREATEST(0, `supplier_payments`.`amount_minor` - `supplier_payments`.`opening_paid_minor`
-                - (SELECT COALESCE(SUM(`a`.`amount_minor`), 0) FROM `supplier_payment_allocations` `a` WHERE `a`.`payment_id` = `supplier_payments`.`id`))) AS c')
-            ->pluck('c', 'id')->all();
+        $credits = UnallocatedPayments::bySupplier();
 
         $mismatches = [];
         foreach (array_unique([...array_keys($aged), ...array_keys($balances), ...array_keys($credits)]) as $id) {

@@ -16,7 +16,7 @@
 
         @unless ($agrees)
             <x-alert tone="danger" title="This statement does not tie to the ledger" class="mb-4">
-                The unpaid invoices, less any advance, come to {{ Format::money($rowsTotal, currencyCode: $currency) }}, but the
+                The unpaid invoices, less any advance and return credits, come to {{ Format::money($rowsTotal, currencyCode: $currency) }}, but the
                 account balance is {{ Format::money($balance, currencyCode: $currency) }}. Do not send this until it
                 is resolved.
             </x-alert>
@@ -44,7 +44,7 @@
                 @if ($customer['phone'])<p class="text-xs text-content-muted">{{ $customer['phone'] }}</p>@endif
             </section>
 
-            @if ($rows === [] && $advance === 0)
+            @if ($rows === [] && $credits === [] && $advance === 0)
                 <x-empty-state title="Nothing outstanding" :description="$customer['name'].' owes nothing as at '.Format::date($asAt).'.'" />
             @else
                 <table class="mb-4 w-full text-sm">
@@ -69,6 +69,12 @@
                                     @endif
                                 </td>
                                 <td class="tabular py-1.5 text-right text-content">{{ Format::money($row['outstanding'], true, $currency) }}</td>
+                            </tr>
+                        @endforeach
+                        @foreach ($credits as $credit)
+                            <tr class="border-b border-line">
+                                <td colspan="3" class="py-1.5 pr-2 text-content">Credit for goods returned on {{ $credit['document'] }}</td>
+                                <td class="tabular py-1.5 text-right text-content">{{ Format::money(-$credit['credit'], true, $currency) }}</td>
                             </tr>
                         @endforeach
                         @if ($advance !== 0)

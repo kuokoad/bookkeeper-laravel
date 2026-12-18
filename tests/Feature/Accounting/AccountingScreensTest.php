@@ -209,6 +209,43 @@ it('narrows who owes you without breaking the ledger check', function () {
         ->assertSeeHtml('/export/report/receivables?to='.$this->today);
 });
 
+it('ties who owes you to the ledger when customers paid in advance, showing the advance as its own figure', function () {
+    $product = Shop::product($this->actor, 'Cement', 500, 1_000);
+    Shop::openingStock($this->actor, $product, 10_000, 5_000, $this->today);
+    $cash = Shop::paymentAccount('CASH');
+    DB::table('business_settings')->where('id', 1)->update(['allow_overpayment' => true]);
+    $ama = Shop::customer($this->actor, 'Ama Serwaa');
+    $kofi = Shop::customer($this->actor, 'Kofi Mensah');
+    $esi = Shop::customer($this->actor, 'Esi Boateng');
+    Shop::sell($this->actor, [[$product, 1_000]], [], ['customerId' => $ama, 'businessDate' => $this->today]);
+    // Kofi's 50.00 pays his 30.00 invoice and leaves 20.00 in advance; Esi paid 20.00 before buying anything.
+    Shop::sell($this->actor, [[$product, 3_000]], [], ['customerId' => $kofi, 'businessDate' => $this->today]);
+    CustomerPaymentService::recordCustomerPayment(['customerId' => $kofi, 'businessDate' => $this->today, 'paymentAccountId' => $cash, 'amount' => 5_000], $this->actor);
+    CustomerPaymentService::recordCustomerPayment(['customerId' => $esi, 'businessDate' => $this->today, 'paymentAccountId' => $cash, 'amount' => 2_000], $this->actor);
+    expect(CustomerService::getTotalReceivables())->toBe(-3_000);
+
+    accountingAs($this->ownerId, Receivables::class)
+        ->assertDontSee('does not agree with the ledger')
+        ->assertSeeInOrder(['Total owed to you', 'GHS 10.00', 'Paid in advance, not set against an invoice', 'GHS 40.00'])
+        ->assertViewHas('ageingTotal', 1_000)->assertViewHas('advanceTotal', 4_000)->assertViewHas('agrees', true);
+    // The supplier side has no advance figure of its own here.
+    accountingAs($this->ownerId, Payables::class)->assertDontSee('Paid in advance')->assertViewHas('agrees', true);
+});
+
+it('still warns on who owes you when the ageing, less any advance, does not match the ledger', function () {
+    $product = Shop::product($this->actor, 'Cement', 500, 1_000);
+    Shop::openingStock($this->actor, $product, 10_000, 5_000, $this->today);
+    DB::table('business_settings')->where('id', 1)->update(['allow_overpayment' => true]);
+    $kofi = Shop::customer($this->actor, 'Kofi Mensah');
+    Shop::sell($this->actor, [[$product, 3_000]], [], ['customerId' => $kofi, 'businessDate' => $this->today]);
+    CustomerPaymentService::recordCustomerPayment(['customerId' => $kofi, 'businessDate' => $this->today, 'paymentAccountId' => Shop::paymentAccount('CASH'), 'amount' => 5_000], $this->actor);
+    // A ledger line written past the app: the advance must not be allowed to explain it away.
+    $line = (array) DB::table('journal_lines')->where('customer_id', $kofi)->orderBy('id')->first();
+    DB::table('journal_lines')->insert([...array_diff_key($line, ['id' => true]), 'line_no' => 99, 'debit_minor' => 100, 'credit_minor' => 0]);
+
+    accountingAs($this->ownerId, Receivables::class)->assertSee('does not agree with the ledger')->assertViewHas('agrees', false);
+});
+
 it('offers the who-owes-you file only to somebody the export will not refuse', function () {
     // The file needs the reports right as well as the accounts one; the page needs only accounts.
     signedIn(staff(['accounts' => viewOnly()]))->get('/accounting/receivables')->assertOk()->assertDontSee('/export/report/receivables', false);

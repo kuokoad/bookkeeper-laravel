@@ -8,7 +8,7 @@
 
     @unless ($agrees)
         <x-alert tone="danger" title="This report does not agree with the ledger" class="mb-4">
-            The ageing adds to @money($ageingTotal), {{ $side['balancesWord'] }} balances add to @money($subledgerTotal), and the {{ $side['controlName'] }} account holds @money($controlTotal). These three must match. Please report this.
+            The ageing adds to @money($ageingTotal){{ $advanceTotal !== 0 ? ', less '.\App\View\Format::money($advanceTotal).' paid in advance' : '' }}, {{ $side['balancesWord'] }} balances add to @money($subledgerTotal), and the {{ $side['controlName'] }} account holds @money($controlTotal). These three must match. Please report this.
         </x-alert>
     @endunless
 
@@ -19,6 +19,11 @@
         <x-stat icon="warning" label="Over 90 days" :value="\App\View\Format::money($totals['over90'])" :tone="$totals['over90'] > 0 ? 'danger' : 'default'"
             :hint="$totals['over90'] > 0 ? $side['overdueHint'] : 'Nothing long overdue'" />
     </div>
+
+    @if ($advanceTotal !== 0 && $partyId === null && $status === null)
+        {{-- Not set against any invoice, so not aged; the balances above are the ageing less this. --}}
+        <p class="-mt-3 mb-6 text-sm text-content-muted">Paid in advance, not set against an invoice: <span class="tabular font-medium text-content">@money($advanceTotal)</span>. Customers' balances are what is owed less this.</p>
+    @endif
 
     <x-filter-bar :list="$list" :fields="[
         ['kind' => 'select', 'key' => $side['key'], 'label' => $side['partyLabel'], 'allLabel' => $side['allLabel'], 'options' => array_column($parties, 'name', 'id'), 'value' => $partyId],

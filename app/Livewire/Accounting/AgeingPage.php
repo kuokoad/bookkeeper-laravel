@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Livewire\Accounting;
 
+use App\Domain\Money;
 use App\Services\Reporting\LedgerService;
 use App\Support\Filters\ListFilters;
 use Illuminate\Http\Request;
@@ -38,6 +39,8 @@ abstract class AgeingPage extends Component
         $ageingTotal = LedgerService::getAgeingTotals($all)['total'];
         $subledgerTotal = $side['subledger']();
         $controlTotal = $side['control']();
+        // Paid in advance, set against no document: not aged, so the ledger is the ageing less it.
+        $advanceTotal = isset($side['advance']) ? $side['advance']($list['asAt']) : 0;
 
         return view('livewire.accounting.ageing', [
             'side' => $side,
@@ -46,8 +49,9 @@ abstract class AgeingPage extends Component
             'ageingTotal' => $ageingTotal,
             'subledgerTotal' => $subledgerTotal,
             'controlTotal' => $controlTotal,
+            'advanceTotal' => $advanceTotal,
             // Only meaningful when looking at today: an "as at" in the past legitimately differs from the live control account.
-            'agrees' => ! $list['isToday'] || ($ageingTotal === $subledgerTotal && $subledgerTotal === $controlTotal),
+            'agrees' => ! $list['isToday'] || (Money::subtract($ageingTotal, $advanceTotal) === $subledgerTotal && $subledgerTotal === $controlTotal),
             'filtered' => $list['filtered'],
             'asAt' => $list['asAt'],
             'partyId' => $list['partyId'],

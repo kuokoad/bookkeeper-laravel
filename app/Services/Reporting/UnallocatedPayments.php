@@ -21,6 +21,16 @@ final class UnallocatedPayments
 {
     public static function forCustomer(int $customerId, ?string $asAt = null): int
     {
+        return self::byCustomer($asAt, $customerId)[$customerId] ?? 0;
+    }
+
+    /**
+     * Every customer's advance as at a day (today when null), customers with none left out.
+     *
+     * @return array<int, int> customer id => advance
+     */
+    public static function byCustomer(?string $asAt = null, ?int $customerId = null): array
+    {
         [$allocated, $allocatedBindings] = $asAt === null
             ? ['SELECT COALESCE(SUM(`a`.`amount_minor`), 0) FROM `customer_payment_allocations` `a` WHERE `a`.`payment_id` = `p`.`id`', []]
             : ['SELECT COALESCE(SUM(`a`.`amount_minor`), 0) FROM `customer_payment_allocations` `a`
@@ -29,13 +39,14 @@ final class UnallocatedPayments
             ? ["`p`.`status` = 'POSTED'", []]
             : ["`p`.`business_date` <= ? AND (`p`.`status` = 'POSTED' OR COALESCE((SELECT `v`.`entry_date` FROM `journal_entries` `v`
                 WHERE `v`.`reverses_entry_id` = `p`.`journal_entry_id` ORDER BY `v`.`id` LIMIT 1), DATE(`p`.`voided_at`)) > ?)", [$asAt, $asAt]];
+        [$ofCustomer, $customerBindings] = $customerId === null ? ['', []] : ['`p`.`customer_id` = ? AND ', [$customerId]];
 
-        $row = DB::selectOne(
-            'SELECT COALESCE(SUM(GREATEST(0, `p`.`amount_minor` - ('.$allocated.'))), 0) AS u
-            FROM `customer_payments` `p` WHERE `p`.`customer_id` = ? AND '.$standing,
-            [...$allocatedBindings, $customerId, ...$standingBindings],
+        $rows = DB::select(
+            'SELECT `p`.`customer_id` AS id, SUM(GREATEST(0, `p`.`amount_minor` - ('.$allocated.'))) AS u
+            FROM `customer_payments` `p` WHERE '.$ofCustomer.$standing.' GROUP BY `p`.`customer_id`',
+            [...$allocatedBindings, ...$customerBindings, ...$standingBindings],
         );
 
-        return (int) $row->u;
+        return array_filter(array_column(array_map(fn (object $r): array => ['id' => (int) $r->id, 'u' => (int) $r->u], $rows), 'u', 'id'), fn (int $u): bool => $u !== 0);
     }
 }

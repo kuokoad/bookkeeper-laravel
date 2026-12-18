@@ -168,6 +168,17 @@ it('lists every unpaid invoice on the statement and totals the ledger balance', 
     signedIn($this->ownerId)->get("/customers/{$clear}/statement")->assertOk()->assertSee('Nothing outstanding');
 });
 
+it('prints an overpaid customer in credit, with the advance as its own line and no mismatch warning', function () {
+    ['customer' => $customer] = owingCustomer($this);
+    DB::table('business_settings')->where('id', 1)->update(['allow_overpayment' => true]);
+    CustomerPaymentService::recordCustomerPayment(['customerId' => $customer, 'businessDate' => $this->today, 'paymentAccountId' => $this->cash, 'amount' => 5_000], $this->actor);
+
+    signedIn($this->ownerId)->get("/customers/{$customer}/statement")->assertOk()
+        ->assertSee('Paid in advance, not set against an invoice')->assertSee('In credit')
+        ->assertSee('We owe you GHS 20.00')->assertDontSee('GHS -20.00')
+        ->assertDontSee('This statement does not tie to the ledger')->assertDontSee('Nothing outstanding');
+});
+
 it('prints the statement as at a chosen earlier day, showing what was owed then (D33)', function () {
     $rice = Shop::product($this->actor, 'Rice 5kg', 6_000, 10_000, ['unit' => 'bag']);
     Shop::openingStock($this->actor, $rice, 10_000, 60_000, '2026-01-01');

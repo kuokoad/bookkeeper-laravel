@@ -16,7 +16,7 @@
 
         @unless ($agrees)
             <x-alert tone="danger" title="This statement does not tie to the ledger" class="mb-4">
-                The unpaid invoices come to {{ Format::money($rowsTotal, currencyCode: $currency) }}, but the
+                The unpaid invoices, less any advance, come to {{ Format::money($rowsTotal, currencyCode: $currency) }}, but the
                 account balance is {{ Format::money($balance, currencyCode: $currency) }}. Do not send this until it
                 is resolved.
             </x-alert>
@@ -44,7 +44,7 @@
                 @if ($customer['phone'])<p class="text-xs text-content-muted">{{ $customer['phone'] }}</p>@endif
             </section>
 
-            @if ($rows === [])
+            @if ($rows === [] && $advance === 0)
                 <x-empty-state title="Nothing outstanding" :description="$customer['name'].' owes nothing as at '.Format::date($asAt).'.'" />
             @else
                 <table class="mb-4 w-full text-sm">
@@ -71,13 +71,22 @@
                                 <td class="tabular py-1.5 text-right text-content">{{ Format::money($row['outstanding'], true, $currency) }}</td>
                             </tr>
                         @endforeach
+                        @if ($advance !== 0)
+                            <tr>
+                                <td colspan="3" class="py-1.5 pr-2 text-content">Paid in advance, not set against an invoice</td>
+                                <td class="tabular py-1.5 text-right text-content">{{ Format::money(-$advance, true, $currency) }}</td>
+                            </tr>
+                        @endif
                     </tbody>
                 </table>
                 <dl class="ml-auto max-w-xs">
                     <div class="flex justify-between gap-4 border-t-2 border-line-strong pt-2">
-                        <dt class="font-semibold text-content">Total owed</dt>
-                        <dd class="tabular text-lg font-semibold text-content">{{ Format::money($balance, currencyCode: $currency) }}</dd>
+                        <dt class="font-semibold text-content">{{ $balance < 0 ? 'In credit' : 'Total owed' }}</dt>
+                        <dd class="tabular text-lg font-semibold text-content">{{ Format::money(abs($balance), currencyCode: $currency) }}</dd>
                     </div>
+                    @if ($balance < 0)
+                        <p class="mt-1 text-right text-xs text-content-muted">We owe you {{ Format::money(-$balance, currencyCode: $currency) }}.</p>
+                    @endif
                 </dl>
             @endif
 
